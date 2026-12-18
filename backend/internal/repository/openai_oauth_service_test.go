@@ -207,7 +207,7 @@ func (s *OpenAIOAuthServiceSuite) TestRefreshToken_UseProvidedClientID() {
 	require.Equal(s.T(), []string{customClientID}, seenClientIDs)
 }
 
-func (s *OpenAIOAuthServiceSuite) TestNonSuccessStatus_IncludesBody() {
+func (s *OpenAIOAuthServiceSuite) TestExchangeCode_NonSuccessStatusIsStructured() {
 	s.setupServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
 		_, _ = io.WriteString(w, "bad")
@@ -215,8 +215,10 @@ func (s *OpenAIOAuthServiceSuite) TestNonSuccessStatus_IncludesBody() {
 
 	_, err := s.svc.ExchangeCode(s.ctx, "code", "ver", openai.DefaultRedirectURI, "", "")
 	require.Error(s.T(), err)
-	require.ErrorContains(s.T(), err, "status 400")
-	require.ErrorContains(s.T(), err, "bad")
+	require.Equal(s.T(), "OPENAI_OAUTH_TOKEN_EXCHANGE_FAILED", infraerrors.Reason(err))
+	require.Contains(s.T(), infraerrors.Message(err), "upstream status 400")
+	require.Contains(s.T(), infraerrors.Message(err), "body: bad")
+	require.Equal(s.T(), "400", infraerrors.FromError(err).Metadata["upstream_status"])
 }
 
 func (s *OpenAIOAuthServiceSuite) TestRequestError_ClosedServer() {
@@ -346,7 +348,40 @@ func (s *OpenAIOAuthServiceSuite) TestRefreshToken_NonSuccessStatus() {
 
 	_, err := s.svc.RefreshToken(s.ctx, "rt", "")
 	require.Error(s.T(), err, "expected error for non-2xx status")
-	require.ErrorContains(s.T(), err, "status 401")
+	require.Equal(s.T(), "OPENAI_OAUTH_TOKEN_REFRESH_FAILED", infraerrors.Reason(err))
+	require.Contains(s.T(), infraerrors.Message(err), "upstream status 401")
+}
+
+func (s *OpenAIOAuthServiceSuite) TestRefreshToken_CloudflareHTMLIsSanitized() {
+	s.setupServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		w.WriteHeader(http.StatusBadGateway)
+		_, _ = io.WriteString(w, `<!doctype html><html><body><h1>Cloudflare</h1><p>The origin web server returned an invalid or incomplete response to Cloudflare.</p></body></html>`)
+	}))
+
+	_, err := s.svc.RefreshToken(s.ctx, "rt", "")
+	require.Error(s.T(), err, "expected error for non-2xx status")
+	require.Equal(s.T(), "OPENAI_OAUTH_TOKEN_REFRESH_FAILED", infraerrors.Reason(err))
+	require.Contains(s.T(), infraerrors.Message(err), "upstream status 502")
+	require.Contains(s.T(), infraerrors.Message(err), "Cloudflare/origin error page")
+	require.NotContains(s.T(), infraerrors.Message(err), "<html>")
+	require.NotContains(s.T(), infraerrors.Message(err), "The origin web server returned an invalid or incomplete response")
+	require.Equal(s.T(), "502", infraerrors.FromError(err).Metadata["upstream_status"])
+}
+
+func (s *OpenAIOAuthServiceSuite) TestRefreshToken_JSONErrorKeepsUpstreamCode() {
+	s.setupServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = io.WriteString(w, `{"error":{"code":"invalid_grant","message":"Refresh token is invalid"}}`)
+	}))
+
+	_, err := s.svc.RefreshToken(s.ctx, "rt", "")
+	require.Error(s.T(), err, "expected error for non-2xx status")
+	require.Equal(s.T(), "OPENAI_OAUTH_TOKEN_REFRESH_FAILED", infraerrors.Reason(err))
+	require.Contains(s.T(), infraerrors.Message(err), "upstream error: invalid_grant")
+	require.Equal(s.T(), "401", infraerrors.FromError(err).Metadata["upstream_status"])
+	require.Equal(s.T(), "invalid_grant", infraerrors.FromError(err).Metadata["upstream_error"])
 }
 
 func TestNewOpenAIOAuthClient_DefaultTokenURL(t *testing.T) {

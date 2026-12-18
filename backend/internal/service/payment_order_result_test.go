@@ -78,6 +78,7 @@ func TestBuildCreateOrderResponseDefaultsToOrderCreated(t *testing.T) {
 		},
 		CreateOrderRequest{PaymentType: payment.TypeWxpay},
 		12.71,
+		0,
 		&payment.InstanceSelection{PaymentMode: "qrcode"},
 		&payment.CreatePaymentResponse{
 			TradeNo: "sub2_42",
@@ -124,6 +125,7 @@ func TestBuildCreateOrderResponseCopiesJSAPIPayload(t *testing.T) {
 		},
 		CreateOrderRequest{PaymentType: payment.TypeWxpay},
 		67.55,
+		0,
 		&payment.InstanceSelection{PaymentMode: "popup"},
 		&payment.CreatePaymentResponse{
 			TradeNo:    "sub2_88",
@@ -344,7 +346,7 @@ func TestBuildPaymentSubjectAppliesAffixToSubscriptionPlanProductName(t *testing
 		ProductName: "Claude Pro",
 	}
 
-	got := svc.buildPaymentSubject(plan, 0, cfg, nil)
+	got := svc.buildPaymentSubject(plan, nil, 0, cfg, nil)
 	if got != "PRE Claude Pro SUF" {
 		t.Fatalf("buildPaymentSubject() = %q, want %q", got, "PRE Claude Pro SUF")
 	}
@@ -360,7 +362,7 @@ func TestBuildPaymentSubjectAppliesAffixToSubscriptionPlanDefaultName(t *testing
 	}
 	plan := &dbent.SubscriptionPlan{Name: "Team Monthly"}
 
-	got := svc.buildPaymentSubject(plan, 0, cfg, nil)
+	got := svc.buildPaymentSubject(plan, nil, 0, cfg, nil)
 	if got != "PRE Sub2API Subscription Team Monthly SUF" {
 		t.Fatalf("buildPaymentSubject() = %q, want %q", got, "PRE Sub2API Subscription Team Monthly SUF")
 	}

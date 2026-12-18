@@ -141,12 +141,13 @@ func TestExtractOpenAICodexProbeUpdatesAccepts429WithCodexHeaders(t *testing.T) 
 	}
 }
 
-func TestAccountUsageService_PersistOpenAICodexProbeSnapshotOnlyUpdatesExtra(t *testing.T) {
+func TestAccountUsageService_PersistOpenAICodexProbeSnapshotSetsRateLimit(t *testing.T) {
 	t.Parallel()
 
 	repo := &accountUsageCodexProbeRepo{
-		updateExtraCh: make(chan map[string]any, 1),
-		rateLimitCh:   make(chan time.Time, 1),
+		stubOpenAIAccountRepo: stubOpenAIAccountRepo{accounts: []Account{{ID: 321, Platform: PlatformOpenAI, Type: AccountTypeOAuth}}},
+		updateExtraCh:         make(chan map[string]any, 1),
+		rateLimitCh:           make(chan time.Time, 1),
 	}
 	svc := &AccountUsageService{accountRepo: repo}
 	svc.persistOpenAICodexProbeSnapshot(321, map[string]any{
@@ -165,8 +166,12 @@ func TestAccountUsageService_PersistOpenAICodexProbeSnapshotOnlyUpdatesExtra(t *
 
 	select {
 	case got := <-repo.rateLimitCh:
-		t.Fatalf("不应将探测快照写入运行时限流状态: %v", got)
-	case <-time.After(200 * time.Millisecond):
+		want := time.Now().Add(2 * time.Hour)
+		if got.Before(want.Add(-5*time.Second)) || got.After(want.Add(5*time.Second)) {
+			t.Fatalf("rate limit reset = %v, want around %v", got, want)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("等待 codex 探测快照写入限流状态超时")
 	}
 }
 

@@ -257,7 +257,19 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 				model = fallback
 			}
 		}
-		normalized, err := normalizeGPT63ResponsesRequest(body, model)
+		if shouldRelaxOfficialReasoningEffortScale(account) && !shouldPreserveThirdPartyNoneReasoningEffort(account, requested, model) {
+			if relaxed, changed := normalizeNoneReasoningEffortToLow(body); changed {
+				logger.LegacyPrintf("service.openai_gateway", "[OpenAI] relaxed reasoning effort none->low for third-party upstream (responses, account: %s)", account.Name)
+				body = relaxed
+			}
+		}
+		var normalized []byte
+		var err error
+		if shouldRelaxOfficialReasoningEffortScale(account) {
+			normalized, _, err = normalizeGPT6ResponsesSampling(body, model)
+		} else {
+			normalized, err = normalizeGPT63ResponsesRequest(body, model)
+		}
 		if err != nil {
 			if StopOpenAICompactSSEKeepaliveCommitted(c) || (c.Writer.Written() && strings.HasPrefix(c.Writer.Header().Get("Content-Type"), "text/event-stream")) {
 				MarkResponseCommitted(c)
@@ -2327,6 +2339,18 @@ func (s *OpenAIGatewayService) buildUpstreamRequest(ctx context.Context, c *gin.
 		return nil, err
 	}
 
+	if filtered, filterErr := filterOpenAIResponsesNoneReasoningEffortForAccount(account, body); filterErr == nil && filtered != nil {
+		body = filtered
+	}
+	if account != nil && account.IsOpenAIApiKey() && !account.IsOpenAIPassthroughEnabled() {
+		if baseURL := strings.TrimSpace(account.GetOpenAIBaseURL()); baseURL != "" && !isOfficialOpenAIModelsBaseURL(baseURL) &&
+			!shouldPreserveThirdPartyNoneReasoningEffort(account, gjson.GetBytes(body, "model").String()) {
+			if stripped, changed := stripOpenAIResponsesNoneReasoningEffort(body); changed {
+				logger.LegacyPrintf("service.openai_gateway", "[OpenAI] stripped reasoning effort \"none\" for third-party upstream (account: %s)", account.Name)
+				body = stripped
+			}
+		}
+	}
 	req, err := http.NewRequestWithContext(withOAuth429WireBody(ctx, body), "POST", targetURL, bytes.NewReader(body))
 	if err != nil {
 		return nil, err

@@ -3,7 +3,7 @@
     <div class="signal-stat-strip" :class="{ 'signal-stat-strip--simple': isSimple }">
       <div v-if="!isSimple" class="signal-metric signal-metric--balance">
         <p class="signal-label"><Icon name="dollar" size="sm" />{{ t('dashboard.balance') }}</p>
-        <p class="signal-value">${{ formatBalance(balance) }}</p>
+        <p class="signal-value" :title="`$${formatBalance(balance)}`">${{ formatBalance(balance) }}</p>
         <p class="signal-detail">{{ t('common.available') }}</p>
       </div>
       <div class="signal-metric signal-metric--cost">
@@ -301,6 +301,7 @@ const formatDuration = (ms: number) => ms >= 1000 ? `${(ms / 1000).toFixed(2)}s`
 .signal-metric + .signal-metric, .signal-reading + .signal-reading { border-left: 1px solid var(--signal-line, var(--dashboard-line)); }
 .signal-label { display: flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 500; color: var(--signal-muted, var(--dashboard-muted)); }
 .signal-value { margin: 10px 0 5px; font-size: 28px; line-height: 1.25; font-weight: 650; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.signal-metric--balance .signal-value { font-size: clamp(18px, 1.55vw, 28px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
 .signal-active { color: var(--signal-accent, var(--dashboard-accent)); }
 .signal-spend { color: var(--signal-text, var(--dashboard-text)); }
 .signal-detail { margin-top: 4px; font-size: 12px; line-height: 1.6; color: var(--signal-muted, var(--dashboard-muted)); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }

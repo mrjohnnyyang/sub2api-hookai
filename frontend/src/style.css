@@ -212,16 +212,16 @@
 
   /* ============ 玻璃效果 ============ */
   .glass {
-    @apply bg-white/80 backdrop-blur-xl dark:bg-dark-800/80;
+    @apply bg-white/90 backdrop-blur-md dark:bg-dark-800/90;
   }
 
   .glass-card {
-    @apply bg-white/70 dark:bg-dark-800/70;
-    @apply backdrop-blur-xl;
+    @apply bg-white/85 dark:bg-dark-800/85;
+    @apply backdrop-blur-md;
     @apply rounded-2xl;
     @apply border border-white/20 dark:border-dark-700/50;
     @apply shadow-glass;
-    @apply transition-all duration-300;
+    @apply transition-[transform,box-shadow,border-color] duration-200;
   }
 
   /* ============ 卡片样式 ============ */
@@ -230,7 +230,7 @@
     @apply rounded-2xl;
     @apply border border-gray-100 dark:border-dark-700/50;
     @apply shadow-card;
-    @apply transition-all duration-300;
+    @apply transition-[box-shadow,border-color,transform] duration-200;
   }
 
   .card-hover {
@@ -239,8 +239,8 @@
   }
 
   .card-glass {
-    @apply bg-white/70 dark:bg-dark-800/70;
-    @apply backdrop-blur-xl;
+    @apply bg-white/85 dark:bg-dark-800/85;
+    @apply backdrop-blur-md;
     @apply border border-white/20 dark:border-dark-700/50;
     @apply shadow-glass;
   }
@@ -755,7 +755,7 @@
 
   /* 玻璃效果 */
   .glass {
-    @apply bg-white/80 backdrop-blur-xl dark:bg-dark-800/80;
+    @apply bg-white/90 backdrop-blur-md dark:bg-dark-800/90;
   }
 
   /* 隐藏滚动条 */

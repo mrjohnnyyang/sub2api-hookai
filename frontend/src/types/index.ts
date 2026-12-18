@@ -63,6 +63,17 @@ export interface UserProfileSourceContext {
   provider_label?: string | null
 }
 
+export interface UserTimeCard {
+  id: number
+  package_id?: string
+  package_name?: string
+  initial_amount: number
+  remaining_amount: number
+  expires_at: string
+  created_at: string
+  validity_business_days?: number
+}
+
 export interface User {
   id: number
   username: string
@@ -152,10 +163,12 @@ export interface ActionCaptchaRequestProof extends Partial<TencentCaptchaRequest
 }
 
 export interface RegisterRequest {
+  username?: string
   email: string
   password: string
   verify_code?: string
   turnstile_token?: string
+  device_fingerprint?: string
   tencent_captcha_ticket?: string
   tencent_captcha_randstr?: string
   promo_code?: string
@@ -188,11 +201,13 @@ export interface UserAffiliateDetail {
 export interface AffiliateTransferResponse {
   transferred_quota: number
   balance: number
+  time_cards?: UserTimeCard[]
 }
 
 export interface SendVerifyCodeRequest {
   email: string
   turnstile_token?: string
+  device_fingerprint?: string
   tencent_captcha_ticket?: string
   tencent_captcha_randstr?: string
   pending_auth_token?: string

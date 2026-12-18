@@ -1,16 +1,55 @@
 <template>
   <AppLayout>
     <div class="space-y-6">
-      <!-- Loading State -->
-      <div v-if="loading" class="flex items-center justify-center py-12">
-        <LoadingSpinner />
+      <!-- Loading Skeleton (1:1 layout match, zero layout shift) -->
+      <div v-if="loading" class="space-y-6" role="status" :aria-label="t('common.loading')">
+        <div class="grid grid-cols-2 gap-4 lg:grid-cols-4">
+          <div v-for="n in 4" :key="`sk-r1-${n}`" class="card p-4 motion-safe:animate-pulse" aria-hidden="true">
+            <div class="flex items-center gap-3">
+              <div class="h-10 w-10 shrink-0 rounded-lg bg-gray-200 dark:bg-dark-700" />
+              <div class="min-w-0 flex-1 space-y-2">
+                <div class="h-3 w-16 rounded bg-gray-200 dark:bg-dark-700" />
+                <div class="h-6 w-20 rounded bg-gray-200 dark:bg-dark-700" />
+                <div class="h-3 w-24 rounded bg-gray-100 dark:bg-dark-700/70" />
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-4 lg:grid-cols-4">
+          <div v-for="n in 4" :key="`sk-r2-${n}`" class="card p-4 motion-safe:animate-pulse" aria-hidden="true">
+            <div class="flex items-center gap-3">
+              <div class="h-10 w-10 shrink-0 rounded-lg bg-gray-200 dark:bg-dark-700" />
+              <div class="min-w-0 flex-1 space-y-2">
+                <div class="h-3 w-20 rounded bg-gray-200 dark:bg-dark-700" />
+                <div class="h-6 w-24 rounded bg-gray-200 dark:bg-dark-700" />
+                <div class="h-3 w-28 rounded bg-gray-100 dark:bg-dark-700/70" />
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
+          <div v-for="n in 2" :key="`sk-c-${n}`" class="card p-5 motion-safe:animate-pulse" aria-hidden="true">
+            <div class="mb-4 h-4 w-32 rounded bg-gray-200 dark:bg-dark-700" />
+            <div class="h-56 w-full rounded-xl bg-gray-100 dark:bg-dark-700/60" />
+          </div>
+        </div>
+        <div class="card p-5 motion-safe:animate-pulse" aria-hidden="true">
+          <div class="mb-4 h-4 w-40 rounded bg-gray-200 dark:bg-dark-700" />
+          <div class="h-64 w-full rounded-xl bg-gray-100 dark:bg-dark-700/60" />
+        </div>
       </div>
 
       <template v-else-if="stats">
         <!-- Row 1: Core Stats -->
         <div class="grid grid-cols-2 gap-4 lg:grid-cols-4">
           <!-- Total API Keys -->
-          <div class="card p-4">
+          <div
+            class="card card-hover cursor-pointer p-4 tabular-nums"
+            role="button"
+            tabindex="0"
+            @click="router.push('/admin/usage')"
+            @keydown.enter.prevent="router.push('/admin/usage')"
+          >
             <div class="flex items-center gap-3">
               <div class="rounded-lg bg-blue-100 p-2 dark:bg-blue-900/30">
                 <Icon name="key" size="md" class="text-blue-600 dark:text-blue-400" :stroke-width="2" />
@@ -30,7 +69,13 @@
           </div>
 
           <!-- Service Accounts -->
-          <div class="card p-4">
+          <div
+            class="card card-hover cursor-pointer p-4 tabular-nums"
+            role="button"
+            tabindex="0"
+            @click="router.push('/admin/accounts')"
+            @keydown.enter.prevent="router.push('/admin/accounts')"
+          >
             <div class="flex items-center gap-3">
               <div class="rounded-lg bg-purple-100 p-2 dark:bg-purple-900/30">
                 <Icon name="server" size="md" class="text-purple-600 dark:text-purple-400" :stroke-width="2" />
@@ -46,7 +91,10 @@
                   <span class="text-green-600 dark:text-green-400"
                     >{{ stats.normal_accounts }} {{ t('common.active') }}</span
                   >
-                  <span v-if="stats.error_accounts > 0" class="ml-1 text-red-500"
+                  <span
+                    v-if="stats.error_accounts > 0"
+                    class="ml-1.5 inline-flex items-center rounded px-1 text-red-500 hover:bg-red-50 hover:underline dark:hover:bg-red-900/30"
+                    @click.stop="router.push({ path: '/admin/accounts', query: { status: 'error' } })"
                     >{{ stats.error_accounts }} {{ t('common.error') }}</span
                   >
                 </p>
@@ -55,7 +103,13 @@
           </div>
 
           <!-- Today Requests -->
-          <div class="card p-4">
+          <div
+            class="card card-hover cursor-pointer p-4 tabular-nums"
+            role="button"
+            tabindex="0"
+            @click="router.push('/admin/usage')"
+            @keydown.enter.prevent="router.push('/admin/usage')"
+          >
             <div class="flex items-center gap-3">
               <div class="rounded-lg bg-green-100 p-2 dark:bg-green-900/30">
                 <Icon name="chart" size="md" class="text-green-600 dark:text-green-400" :stroke-width="2" />
@@ -75,7 +129,13 @@
           </div>
 
           <!-- New Users Today -->
-          <div class="card p-4">
+          <div
+            class="card card-hover cursor-pointer p-4 tabular-nums"
+            role="button"
+            tabindex="0"
+            @click="router.push('/admin/users')"
+            @keydown.enter.prevent="router.push('/admin/users')"
+          >
             <div class="flex items-center gap-3">
               <div class="rounded-lg bg-emerald-100 p-2 dark:bg-emerald-900/30">
                 <Icon name="userPlus" size="md" class="text-emerald-600 dark:text-emerald-400" :stroke-width="2" />
@@ -98,7 +158,13 @@
         <!-- Row 2: Token Stats -->
         <div class="grid grid-cols-2 gap-4 lg:grid-cols-4">
           <!-- Today Tokens -->
-          <div class="card p-4">
+          <div
+            class="card card-hover cursor-pointer p-4 tabular-nums"
+            role="button"
+            tabindex="0"
+            @click="router.push('/admin/usage')"
+            @keydown.enter.prevent="router.push('/admin/usage')"
+          >
             <div class="flex items-center gap-3">
               <div class="rounded-lg bg-amber-100 p-2 dark:bg-amber-900/30">
                 <Icon name="cube" size="md" class="text-amber-600 dark:text-amber-400" :stroke-width="2" />
@@ -134,7 +200,13 @@
           </div>
 
           <!-- Total Tokens -->
-          <div class="card p-4">
+          <div
+            class="card card-hover cursor-pointer p-4 tabular-nums"
+            role="button"
+            tabindex="0"
+            @click="router.push('/admin/usage')"
+            @keydown.enter.prevent="router.push('/admin/usage')"
+          >
             <div class="flex items-center gap-3">
               <div class="rounded-lg bg-indigo-100 p-2 dark:bg-indigo-900/30">
                 <Icon name="database" size="md" class="text-indigo-600 dark:text-indigo-400" :stroke-width="2" />
@@ -170,7 +242,13 @@
           </div>
 
           <!-- Performance (RPM/TPM and current account concurrency) -->
-          <div class="card col-span-2 p-4 lg:col-span-1">
+          <div
+            class="card card-hover col-span-2 cursor-pointer p-4 tabular-nums lg:col-span-1"
+            role="button"
+            tabindex="0"
+            @click="router.push('/admin/ops')"
+            @keydown.enter.prevent="router.push('/admin/ops')"
+          >
             <div class="flex items-center gap-3">
               <div class="rounded-lg bg-violet-100 p-2 dark:bg-violet-900/30">
                 <Icon name="bolt" size="md" class="text-violet-600 dark:text-violet-400" :stroke-width="2" />
@@ -212,7 +290,13 @@
           </div>
 
           <!-- Avg Response Time -->
-          <div class="card p-4">
+          <div
+            class="card card-hover cursor-pointer p-4 tabular-nums"
+            role="button"
+            tabindex="0"
+            @click="router.push('/monitor')"
+            @keydown.enter.prevent="router.push('/monitor')"
+          >
             <div class="flex items-center gap-3">
               <div class="rounded-lg bg-rose-100 p-2 dark:bg-rose-900/30">
                 <Icon name="clock" size="md" class="text-rose-600 dark:text-rose-400" :stroke-width="2" />
@@ -239,7 +323,7 @@
               {{ t('admin.dashboard.quickActions') }}
             </h2>
           </div>
-          <div class="grid grid-cols-1 gap-3 md:grid-cols-2">
+          <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <button
               v-if="canUseBatchImage"
               type="button"
@@ -277,6 +361,42 @@
               </span>
               <Icon name="chevronRight" size="sm" class="text-gray-400 group-hover:text-emerald-500" />
             </button>
+            <button
+              type="button"
+              class="group flex items-center gap-3 rounded-lg bg-gray-50 p-3 text-left transition-colors hover:bg-purple-50 dark:bg-dark-800/50 dark:hover:bg-purple-900/20"
+              @click="router.push('/admin/accounts')"
+            >
+              <span class="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg bg-purple-100 text-purple-600 dark:bg-purple-900/30 dark:text-purple-400">
+                <Icon name="server" size="md" :stroke-width="2" />
+              </span>
+              <span class="min-w-0 flex-1">
+                <span class="block text-sm font-medium text-gray-900 dark:text-white">
+                  {{ t('nav.accounts') }}
+                </span>
+                <span class="block text-xs text-gray-500 dark:text-gray-400">
+                  {{ stats.normal_accounts }}/{{ stats.total_accounts }} {{ t('common.active') }}
+                </span>
+              </span>
+              <Icon name="chevronRight" size="sm" class="text-gray-400 group-hover:text-purple-500" />
+            </button>
+            <button
+              type="button"
+              class="group flex items-center gap-3 rounded-lg bg-gray-50 p-3 text-left transition-colors hover:bg-teal-50 dark:bg-dark-800/50 dark:hover:bg-teal-900/20"
+              @click="router.push('/monitor')"
+            >
+              <span class="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg bg-teal-100 text-teal-600 dark:bg-teal-900/30 dark:text-teal-400">
+                <Icon name="chart" size="md" :stroke-width="2" />
+              </span>
+              <span class="min-w-0 flex-1">
+                <span class="block text-sm font-medium text-gray-900 dark:text-white">
+                  {{ t('nav.channelStatus') }}
+                </span>
+                <span class="block text-xs text-gray-500 dark:text-gray-400">
+                  {{ t('admin.dashboard.avgResponse') }} {{ formatDuration(stats.average_duration_ms) }}
+                </span>
+              </span>
+              <Icon name="chevronRight" size="sm" class="text-gray-400 group-hover:text-teal-500" />
+            </button>
           </div>
         </div>
 
@@ -296,9 +416,17 @@
                   @change="onDateRangeChange"
                 />
               </div>
-              <button @click="loadDashboardStats" :disabled="chartsLoading" class="btn btn-secondary">
-                {{ t('common.refresh') }}
+              <button @click="handleManualRefresh" :disabled="chartsLoading" class="btn btn-secondary inline-flex items-center gap-1.5">
+                <Icon name="refresh" size="sm" :class="{ 'animate-spin': chartsLoading || revalidating }" />
+                <span>{{ t('common.refresh') }}</span>
               </button>
+              <span
+                v-if="revalidating && !chartsLoading"
+                class="inline-flex items-center gap-1.5 text-xs text-gray-400 dark:text-dark-400"
+              >
+                <span class="h-1.5 w-1.5 animate-pulse rounded-full bg-primary-500" />
+                {{ t('common.loading') }}
+              </span>
               <div class="ml-auto flex items-center gap-2">
                 <span class="text-sm font-medium text-gray-700 dark:text-gray-300"
                   >{{ t('admin.dashboard.granularity') }}:</span
@@ -337,15 +465,16 @@
           <div class="card p-4">
             <div class="mb-4 flex items-center justify-between gap-3">
               <h3 class="text-sm font-semibold text-gray-900 dark:text-white">{{ t('admin.dashboard.recentUsage') }} (Top 12)</h3>
-              <div class="flex gap-1" role="group" :aria-label="t('admin.dashboard.recentUsage')">
+              <div class="inline-flex rounded-lg bg-gray-100 p-1 dark:bg-dark-800" role="group" :aria-label="t('admin.dashboard.recentUsage')">
                 <button v-for="metric in (['tokens', 'actual_cost'] as const)" :key="metric" type="button"
-                  class="rounded px-2 py-1 text-xs" :class="userTrendMetric === metric ? 'bg-blue-600 text-white' : 'text-gray-600 dark:text-gray-300'"
+                  class="rounded-md px-2.5 py-1 text-xs font-medium transition-colors"
+                  :class="userTrendMetric === metric ? 'bg-white text-gray-900 shadow-sm dark:bg-dark-700 dark:text-white' : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'"
                   :aria-pressed="userTrendMetric === metric" @click="setUserTrendMetric(metric)">
                   {{ t(metric === 'tokens' ? 'admin.dashboard.tokens' : 'admin.dashboard.actualSpending') }}
                 </button>
               </div>
             </div>
-            <div class="h-64">
+            <div class="h-72">
               <div v-if="userTrendLoading" class="flex h-full items-center justify-center">
                 <LoadingSpinner size="md" />
               </div>
@@ -368,6 +497,7 @@
 import { ref, computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
+import { defineStore } from 'pinia'
 import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
 
@@ -415,28 +545,59 @@ ChartJS.register(
   Filler
 )
 
+const DASHBOARD_SWR_TTL_MS = 90_000
+const useAdminDashboardCacheStore = defineStore('adminDashboardCache', () => {
+  const stats = ref<DashboardStats | null>(null)
+  const trendData = ref<TrendDataPoint[]>([])
+  const modelStats = ref<ModelStat[]>([])
+  const userTrend = ref<UserUsageTrendPoint[]>([])
+  const userTrendMetric = ref<'tokens' | 'actual_cost'>('tokens')
+  const rankingItems = ref<UserSpendingRankingItem[]>([])
+  const rankingTotalActualCost = ref(0)
+  const rankingTotalRequests = ref(0)
+  const rankingTotalTokens = ref(0)
+  const cachedAt = ref(0)
+  const isFresh = () => cachedAt.value > 0 && Date.now() - cachedAt.value < DASHBOARD_SWR_TTL_MS
+  return {
+    stats,
+    trendData,
+    modelStats,
+    userTrend,
+    userTrendMetric,
+    rankingItems,
+    rankingTotalActualCost,
+    rankingTotalRequests,
+    rankingTotalTokens,
+    cachedAt,
+    isFresh
+  }
+})
+
 const appStore = useAppStore()
 const authStore = useAuthStore()
 const router = useRouter()
+const dashboardCache = useAdminDashboardCacheStore()
 const { canUseBatchImage, refreshBatchImageAccess } = useBatchImageAccess()
-const stats = ref<DashboardStats | null>(null)
+const hasFreshCache = dashboardCache.isFresh() && dashboardCache.stats !== null
+const stats = ref<DashboardStats | null>(hasFreshCache ? dashboardCache.stats : null)
 const accountConcurrency = ref<number | null>(null)
 let accountConcurrencyLoadSeq = 0
 const loading = ref(false)
+const revalidating = ref(false)
 const chartsLoading = ref(false)
 const userTrendLoading = ref(false)
 const rankingLoading = ref(false)
 const rankingError = ref(false)
 
-// Chart data
-const trendData = ref<TrendDataPoint[]>([])
-const modelStats = ref<ModelStat[]>([])
-const userTrend = ref<UserUsageTrendPoint[]>([])
-const userTrendMetric = ref<'tokens' | 'actual_cost'>('tokens')
-const rankingItems = ref<UserSpendingRankingItem[]>([])
-const rankingTotalActualCost = ref(0)
-const rankingTotalRequests = ref(0)
-const rankingTotalTokens = ref(0)
+// Chart data (hydrated immediately from Pinia SWR cache on revisit)
+const trendData = ref<TrendDataPoint[]>(hasFreshCache ? dashboardCache.trendData : [])
+const modelStats = ref<ModelStat[]>(hasFreshCache ? dashboardCache.modelStats : [])
+const userTrend = ref<UserUsageTrendPoint[]>(hasFreshCache ? dashboardCache.userTrend : [])
+const userTrendMetric = ref<'tokens' | 'actual_cost'>(hasFreshCache ? dashboardCache.userTrendMetric : 'tokens')
+const rankingItems = ref<UserSpendingRankingItem[]>(hasFreshCache ? dashboardCache.rankingItems : [])
+const rankingTotalActualCost = ref(hasFreshCache ? dashboardCache.rankingTotalActualCost : 0)
+const rankingTotalRequests = ref(hasFreshCache ? dashboardCache.rankingTotalRequests : 0)
+const rankingTotalTokens = ref(hasFreshCache ? dashboardCache.rankingTotalTokens : 0)
 let chartLoadSeq = 0
 let usersTrendLoadSeq = 0
 let rankingLoadSeq = 0
@@ -472,7 +633,7 @@ const lineOptions = computed(() => ({
   maintainAspectRatio: false,
   elements: {
     line: { borderWidth: 2 },
-    point: { radius: 1.5, hoverRadius: 4, hitRadius: 8 }
+    point: { radius: 0, hoverRadius: 4, hitRadius: 10 }
   },
   interaction: {
     intersect: false,
@@ -509,12 +670,20 @@ const lineOptions = computed(() => ({
   scales: {
     x: {
       grid: {
-        color: chartColors.value.grid
+        display: false
       },
       ticks: {
         color: chartColors.value.text,
+        maxRotation: 0,
+        autoSkip: true,
+        maxTicksLimit: 10,
         font: {
           size: 10
+        },
+        callback(_val: string | number, idx: number) {
+          const labels = userTrendChartData.value?.labels ?? []
+          const raw = String(labels[idx] ?? '')
+          return raw.length > 10 ? raw.replace(/^\d{4}-/, '') : raw
         }
       }
     },
@@ -574,7 +743,7 @@ const userTrendChartData = computed(() => {
     pointBackgroundColor: colors[idx % colors.length],
     backgroundColor: `${colors[idx % colors.length]}20`,
     fill: false,
-    tension: 0.3
+    tension: 0.35
   }))
 
   return {
@@ -662,12 +831,16 @@ const onDateRangeChange = (range: {
 }
 
 // Load data
-const loadDashboardSnapshot = async (includeStats: boolean) => {
+const loadDashboardSnapshot = async (includeStats: boolean, silent = false) => {
   const currentSeq = ++chartLoadSeq
   if (includeStats && !stats.value) {
     loading.value = true
   }
-  chartsLoading.value = true
+  if (silent) {
+    revalidating.value = true
+  } else {
+    chartsLoading.value = true
+  }
   try {
     const response = await adminAPI.dashboard.getSnapshotV2({
       start_date: startDate.value,
@@ -682,9 +855,15 @@ const loadDashboardSnapshot = async (includeStats: boolean) => {
     if (currentSeq !== chartLoadSeq) return
     if (includeStats && response.stats) {
       stats.value = response.stats
+      dashboardCache.stats = response.stats
     }
     trendData.value = response.trend || []
     modelStats.value = response.models || []
+    if (appliedPreset.value === 'last24Hours') {
+      dashboardCache.trendData = trendData.value
+      dashboardCache.modelStats = modelStats.value
+      dashboardCache.cachedAt = Date.now()
+    }
   } catch (error) {
     if (currentSeq !== chartLoadSeq) return
     appStore.showError(t('admin.dashboard.failedToLoad'))
@@ -693,6 +872,7 @@ const loadDashboardSnapshot = async (includeStats: boolean) => {
     if (currentSeq === chartLoadSeq) {
       loading.value = false
       chartsLoading.value = false
+      revalidating.value = false
     }
   }
 }
@@ -704,9 +884,11 @@ const setUserTrendMetric = (metric: 'tokens' | 'actual_cost') => {
   loadUsersTrend()
 }
 
-const loadUsersTrend = async () => {
+const loadUsersTrend = async (silent = false) => {
   const currentSeq = ++usersTrendLoadSeq
-  userTrendLoading.value = true
+  if (!silent) {
+    userTrendLoading.value = true
+  }
   try {
     const response = await adminAPI.dashboard.getUserUsageTrend({
       start_date: startDate.value,
@@ -717,10 +899,16 @@ const loadUsersTrend = async () => {
     })
     if (currentSeq !== usersTrendLoadSeq) return
     userTrend.value = response.trend || []
+    if (appliedPreset.value === 'last24Hours') {
+      dashboardCache.userTrend = userTrend.value
+      dashboardCache.userTrendMetric = userTrendMetric.value
+    }
   } catch (error) {
     if (currentSeq !== usersTrendLoadSeq) return
     console.error('Error loading users trend:', error)
-    userTrend.value = []
+    if (!silent) {
+      userTrend.value = []
+    }
   } finally {
     if (currentSeq === usersTrendLoadSeq) {
       userTrendLoading.value = false
@@ -728,9 +916,11 @@ const loadUsersTrend = async () => {
   }
 }
 
-const loadUserSpendingRanking = async () => {
+const loadUserSpendingRanking = async (silent = false) => {
   const currentSeq = ++rankingLoadSeq
-  rankingLoading.value = true
+  if (!silent) {
+    rankingLoading.value = true
+  }
   rankingError.value = false
   try {
     const response = await adminAPI.dashboard.getUserSpendingRanking({
@@ -743,14 +933,22 @@ const loadUserSpendingRanking = async () => {
     rankingTotalActualCost.value = response.total_actual_cost || 0
     rankingTotalRequests.value = response.total_requests || 0
     rankingTotalTokens.value = response.total_tokens || 0
+    if (appliedPreset.value === 'last24Hours') {
+      dashboardCache.rankingItems = rankingItems.value
+      dashboardCache.rankingTotalActualCost = rankingTotalActualCost.value
+      dashboardCache.rankingTotalRequests = rankingTotalRequests.value
+      dashboardCache.rankingTotalTokens = rankingTotalTokens.value
+    }
   } catch (error) {
     if (currentSeq !== rankingLoadSeq) return
     console.error('Error loading user spending ranking:', error)
-    rankingItems.value = []
-    rankingTotalActualCost.value = 0
-    rankingTotalRequests.value = 0
-    rankingTotalTokens.value = 0
-    rankingError.value = true
+    if (!silent) {
+      rankingItems.value = []
+      rankingTotalActualCost.value = 0
+      rankingTotalRequests.value = 0
+      rankingTotalTokens.value = 0
+      rankingError.value = true
+    }
   } finally {
     if (currentSeq === rankingLoadSeq) {
       rankingLoading.value = false
@@ -770,19 +968,22 @@ const loadAccountConcurrency = async () => {
   }
 }
 
-const loadDashboardStats = async () => {
+const loadDashboardStats = async (silent = false) => {
   if (appliedPreset.value === 'last24Hours') {
     const range = getLast24HoursRangeDates()
     startDate.value = range.start
     endDate.value = range.end
   }
-
   await Promise.all([
-    loadDashboardSnapshot(true),
+    loadDashboardSnapshot(true, silent),
     loadAccountConcurrency(),
-    loadUsersTrend(),
-    loadUserSpendingRanking()
+    loadUsersTrend(silent),
+    loadUserSpendingRanking(silent)
   ])
+}
+
+const handleManualRefresh = () => {
+  void loadDashboardStats(false)
 }
 
 const loadChartData = async () => {
@@ -795,7 +996,7 @@ const loadChartData = async () => {
 
 onMounted(() => {
   void refreshBatchImageAccess()
-  loadDashboardStats()
+  void loadDashboardStats(hasFreshCache)
 })
 </script>
 

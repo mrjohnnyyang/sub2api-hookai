@@ -2,14 +2,14 @@
   <div class="min-h-screen bg-gray-50 dark:bg-dark-950"
     :class="{ 'customer-layout': !isAdmin }">
     <!-- Background Decoration -->
-    <div v-if="isAdmin" class="pointer-events-none fixed inset-0 bg-mesh-gradient"></div>
+    <div v-if="isAdmin" class="pointer-events-none fixed inset-0 bg-mesh-gradient" style="transform: translateZ(0); contain: strict"></div>
 
     <!-- Sidebar -->
     <AppSidebar />
 
     <!-- Main Content Area -->
     <div
-      class="app-content relative min-h-screen transition-all duration-300"
+      class="app-content relative min-h-screen transition-[margin] duration-300"
       :class="[sidebarCollapsed ? 'lg:ml-[72px]' : 'lg:ml-64']"
     >
       <!-- Header -->
@@ -20,6 +20,7 @@
         <slot />
       </main>
     </div>
+
   </div>
 </template>
 
@@ -42,11 +43,10 @@ const isAdmin = computed(() => authStore.user?.role === 'admin')
 
 const { replayTour } = useOnboardingTour({
   storageKey: isAdmin.value ? 'admin_guide' : 'user_guide',
-  autoStart: true
+  autoStart: false
 })
 
 const onboardingStore = useOnboardingStore()
-
 onMounted(() => {
   onboardingStore.setReplayCallback(replayTour)
 })

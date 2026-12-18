@@ -3,6 +3,10 @@ package service
 import (
 	"context"
 	"fmt"
+	"bytes"
+	"io"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
+	"github.com/tidwall/gjson"
 	"net/http"
 	"strings"
 	"time"
@@ -165,6 +169,28 @@ func (s *OpenAIGatewayService) doOpenAIUpstream(request *http.Request, proxyURL 
 	}()
 	// Keep ticket observation/strict validation around the final response,
 	// while every egress attempt retains its own plugin routing and trace.
+	if account != nil && account.IsOpenAIApiKey() && request != nil && request.Body != nil {
+		if baseURL := strings.TrimSpace(account.GetOpenAIBaseURL()); baseURL != "" && !isOfficialOpenAIModelsBaseURL(baseURL) {
+			raw, readErr := io.ReadAll(request.Body)
+			_ = request.Body.Close()
+			if readErr == nil {
+				if !shouldPreserveThirdPartyNoneReasoningEffort(account, gjson.GetBytes(raw, "model").String()) {
+					if stripped, changed := stripOpenAIResponsesNoneReasoningEffort(raw); changed {
+						logger.LegacyPrintf("service.openai_gateway", "[OpenAI] stripped reasoning effort \"none\" at transport (account: %s)", account.Name)
+						raw = stripped
+					}
+				}
+				request.Body = io.NopCloser(bytes.NewReader(raw))
+				request.ContentLength = int64(len(raw))
+				request.GetBody = func() (io.ReadCloser, error) {
+					return io.NopCloser(bytes.NewReader(raw)), nil
+				}
+			} else {
+				request.Body = io.NopCloser(bytes.NewReader(nil))
+				request.ContentLength = 0
+			}
+		}
+	}
 	return s.doUpstreamWithProxyFallback(request.Context(), request, account, proxyURL)
 }
 

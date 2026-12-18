@@ -95,6 +95,7 @@ func (h *PaymentHandler) GetPlans(c *gin.Context) {
 // GET /api/v1/payment/checkout-info
 func (h *PaymentHandler) GetCheckoutInfo(c *gin.Context) {
 	ctx := c.Request.Context()
+	subject, _ := middleware2.GetAuthSubjectFromContext(c)
 
 	// Fetch limits (methods + global range)
 	limitsResp, err := h.configService.GetAvailableMethodLimits(ctx)
@@ -157,6 +158,9 @@ func (h *PaymentHandler) GetCheckoutInfo(c *gin.Context) {
 		StripePublishableKey:          cfg.StripePublishableKey,
 		AlipayForceQRCode:             cfg.AlipayForceQRCode,
 		AlipayMobilePrecreateDeepLink: alipayMobilePrecreateDeepLink,
+		BalanceRechargePackages:       cfg.BalanceRechargePackages,
+		InviteDiscount:                cfg.InviteDiscount,
+		InviteDiscountApplicable:      h.paymentService.InviteDiscountApplicable(ctx, subject.UserID, cfg),
 	})
 }
 
@@ -175,8 +179,11 @@ type checkoutInfoResponse struct {
 	HelpText                      string                          `json:"help_text"`
 	HelpImageURL                  string                          `json:"help_image_url"`
 	StripePublishableKey          string                          `json:"stripe_publishable_key"`
-	AlipayForceQRCode             bool                            `json:"alipay_force_qrcode"`
-	AlipayMobilePrecreateDeepLink bool                            `json:"alipay_mobile_precreate_deep_link"`
+	AlipayForceQRCode             bool                             `json:"alipay_force_qrcode"`
+	AlipayMobilePrecreateDeepLink bool                             `json:"alipay_mobile_precreate_deep_link"`
+	BalanceRechargePackages       []service.BalanceRechargePackage `json:"balance_recharge_packages"`
+	InviteDiscount                service.InviteDiscountConfig     `json:"invite_discount"`
+	InviteDiscountApplicable      bool                             `json:"invite_discount_applicable"`
 }
 
 type checkoutPlan struct {
@@ -244,6 +251,7 @@ type CreateOrderRequest struct {
 	PaymentSource     string  `json:"payment_source"`
 	OrderType         string  `json:"order_type"`
 	PlanID            int64   `json:"plan_id"`
+	PackageID         string  `json:"package_id"`
 	RenewalMode       string  `json:"renewal_mode"`
 	// IsMobile lets the frontend declare its mobile status directly. When
 	// nil we fall back to User-Agent heuristics (which miss iPadOS / some
@@ -296,6 +304,7 @@ func (h *PaymentHandler) CreateOrder(c *gin.Context) {
 		PaymentSource:   req.PaymentSource,
 		OrderType:       req.OrderType,
 		PlanID:          req.PlanID,
+		PackageID:       req.PackageID,
 		RenewalMode:     req.RenewalMode,
 		Locale:          c.GetHeader("Accept-Language"),
 	})
@@ -344,6 +353,9 @@ func applyWeChatPaymentResumeClaims(req *CreateOrderRequest, claims *service.WeC
 	}
 	if claims.PlanID > 0 {
 		req.PlanID = claims.PlanID
+	}
+	if strings.TrimSpace(claims.PackageID) != "" {
+		req.PackageID = strings.TrimSpace(claims.PackageID)
 	}
 	if claims.RenewalMode != "" {
 		claimMode, err := service.NormalizeSubscriptionRenewalMode(claims.RenewalMode)

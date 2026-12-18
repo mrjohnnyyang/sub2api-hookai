@@ -87,6 +87,9 @@ export interface CheckoutInfoResponse {
   plans: SubscriptionPlan[]
   balance_disabled: boolean
   balance_recharge_multiplier: number
+  balance_recharge_packages: BalanceRechargePackage[]
+  invite_discount?: InviteDiscountConfig
+  invite_discount_applicable?: boolean
   /** Subscription CNY conversion rate (1 USD = X CNY); 0 = disabled, plan price is charged as-is */
   subscription_usd_to_cny_rate: number
   recharge_fee_rate: number
@@ -103,6 +106,28 @@ export interface CheckoutInfoResponse {
   alipay_force_qrcode?: boolean
   /** When true, official Alipay mobile orders use precreate plus an Alipay app deep link */
   alipay_mobile_precreate_deep_link?: boolean
+}
+
+export interface BalanceRechargePackage {
+  id: string
+  name: string
+  description: string
+  price: number
+  credit_amount: number
+  product_name?: string
+  enabled: boolean
+  sort_order: number
+  validity_hours?: number
+  validity_days?: number
+  validity_months?: number
+  validity_business_days?: number
+}
+
+export interface InviteDiscountConfig {
+  enabled: boolean
+  percent: number
+  group_only: boolean
+  group_source: string
 }
 
 // ==================== Orders ====================
@@ -209,6 +234,7 @@ export interface CreateOrderRequest {
   payment_subtype?: string
   order_type: string
   plan_id?: number
+  package_id?: string
   renewal_mode?: SubscriptionRenewalMode
   return_url?: string
   payment_source?: string
@@ -250,6 +276,8 @@ export interface CreateOrderResult {
   payment_env?: string
   pay_amount: number
   fee_rate: number
+  discount_rate?: number
+  package_id?: string
   bonus_amount?: number
   expires_at: string
   result_type?: CreateOrderResultType

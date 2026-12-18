@@ -71,9 +71,10 @@ func TestChatAnthropicCachePreservesMediaAndAssistantReasoning(t *testing.T) {
 	require.Equal(t, "image", image[0].Type)
 	require.NotNil(t, image[0].CacheControl)
 	assistant := parseContentBlocks(out.Messages[1].Content)
-	require.Contains(t, assistant[0].Text, "<thinking>reason</thinking>")
-	require.Equal(t, "answer", assistant[1].Text)
-	require.NotNil(t, assistant[1].CacheControl)
+	// NOTE(hookai): historical reasoning_content is dropped rather than injected as <thinking> text.
+	require.Len(t, assistant, 1)
+	require.Equal(t, "answer", assistant[0].Text)
+	require.NotNil(t, assistant[0].CacheControl)
 }
 
 func TestChatOpenAICacheHintsSurviveWithoutAnthropicFields(t *testing.T) {

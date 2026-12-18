@@ -59,6 +59,7 @@ export interface UserSupportedModelPricing {
 export interface UserSupportedModel {
   name: string
   platform: string
+  context_window?: number | null
   pricing: UserSupportedModelPricing | null
 }
 
@@ -87,6 +88,14 @@ export async function getAvailable(options?: { signal?: AbortSignal }): Promise<
   return data
 }
 
-export const userChannelsAPI = { getAvailable }
+/** 公开模型广场数据：无需登录，只返回公开白名单字段。 */
+export async function getPublicModelHub(options?: { signal?: AbortSignal }): Promise<UserAvailableChannel[]> {
+  const { data } = await apiClient.get<UserAvailableChannel[]>('/channels/public/model-hub', {
+    signal: options?.signal
+  })
+  return data
+}
+
+export const userChannelsAPI = { getAvailable, getPublicModelHub }
 
 export default userChannelsAPI

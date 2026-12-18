@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"encoding/json"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -1011,58 +1012,36 @@ func (r *userRepository) ApplyRedeemBalanceAdjustment(ctx context.Context, id in
 // 透支策略：允许余额变为负数，确保当前请求能够完成
 // 中间件会阻止余额 <= 0 的用户发起后续请求
 func (r *userRepository) DeductBalance(ctx context.Context, id int64, amount float64) error {
-	client := clientFromContext(ctx, r.client)
-	n, err := client.User.Update().
-		Where(dbuser.IDEQ(id), dbuser.BalanceGTE(amount)).
-		AddBalance(-amount).
-		Save(ctx)
-	if err != nil {
+	if dbent.TxFromContext(ctx) != nil {
+		_, err := r.DeductEffectiveBalance(ctx, id, amount)
 		return err
 	}
-	if n > 0 {
-		return nil
-	}
-
-	n, err = client.User.Update().
-		Where(dbuser.IDEQ(id)).
-		AddBalance(-amount).
-		Save(ctx)
+	tx, err := r.client.Tx(ctx)
 	if err != nil {
-		return err
-	}
-	if n == 0 {
-		return service.ErrUserNotFound
-	}
-	return nil
-}
-
-// A separate locking statement is essential. A settlement can commit while
-// waiting for this lock, so read the balance and pending stripes afterwards.
-// FOR UPDATE also waits for producers' KEY SHARE without serializing producers.
-func lockPersonalWallet(ctx context.Context, client *dbent.Client, id int64) error {
-	_, err := client.User.Query().Where(dbuser.IDEQ(id)).ForUpdate().OnlyID(ctx)
-	return translatePersistenceError(err, service.ErrUserNotFound, nil)
-}
-
-func (r *userRepository) RefundableBalance(ctx context.Context, id int64) (float64, error) {
-	client := clientFromContext(ctx, r.client)
-	rows, err := client.QueryContext(ctx, `SELECT balance-(SELECT COALESCE(sum(amount_usd),0)
-        FROM billing_balance_pending WHERE user_id=$1) FROM users WHERE id=$1 AND deleted_at IS NULL`, id)
-	if err != nil {
-		return 0, err
-	}
-	defer func() { _ = rows.Close() }()
-	if !rows.Next() {
-		if err = rows.Err(); err != nil {
-			return 0, err
+		if errors.Is(err, dbent.ErrTxStarted) {
+			_, err := r.DeductEffectiveBalance(ctx, id, amount)
+			return err
 		}
-		return 0, service.ErrUserNotFound
+		return err
 	}
-	var balance float64
-	if err = rows.Scan(&balance); err != nil {
-		return 0, err
+	defer func() { _ = tx.Rollback() }()
+	txCtx := dbent.NewTxContext(ctx, tx)
+	if _, err := r.DeductEffectiveBalance(txCtx, id, amount); err != nil {
+		return err
 	}
-	return balance, rows.Err()
+	return tx.Commit()
+}
+
+func (r *userRepository) userBalanceSQL(ctx context.Context) sqlQueryExecutor {
+	if tx := dbent.TxFromContext(ctx); tx != nil {
+		if exec := sqlExecutorFromEntClient(tx.Client()); exec != nil {
+			return exec
+		}
+	}
+	if exec := sqlExecutorFromEntClient(r.client); exec != nil {
+		return exec
+	}
+	return r.sql
 }
 
 // DeductAvailableBalance preserves partial deductions for forced refunds and
@@ -1773,4 +1752,378 @@ func (r *userRepository) DisableTotp(ctx context.Context, userID int64) error {
 		return translatePersistenceError(err, service.ErrUserNotFound, nil)
 	}
 	return nil
+}
+
+
+func (r *userRepository) GetEffectiveBalance(ctx context.Context, userID int64) (float64, error) {
+	exec := r.userBalanceSQL(ctx)
+	if exec == nil {
+		return 0, fmt.Errorf("sql executor is not configured")
+	}
+	rows, err := exec.QueryContext(ctx, `
+		SELECT u.balance + COALESCE(SUM(b.remaining_amount), 0)
+		FROM users u
+			LEFT JOIN user_bonus_credits b
+				ON b.user_id = u.id
+				AND b.remaining_amount > 0
+				AND b.expires_at > NOW()
+				AND (
+					COALESCE((b.metadata->>'validity_business_days')::int, 0) <= 0
+					OR EXTRACT(ISODOW FROM NOW() AT TIME ZONE 'Asia/Shanghai') BETWEEN 1 AND 5
+				)
+		WHERE u.id = $1
+			AND u.deleted_at IS NULL
+		GROUP BY u.id, u.balance
+	`, userID)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	var balance float64
+	if !rows.Next() {
+		if err := rows.Err(); err != nil {
+			return 0, err
+		}
+		return 0, service.ErrUserNotFound
+	}
+	if err := rows.Scan(&balance); err != nil {
+		return 0, err
+	}
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+	return balance, nil
+}
+
+func (r *userRepository) GrantSignupBonus(ctx context.Context, input service.SignupBonusGrantInput) (bool, error) {
+	if input.UserID <= 0 || input.Amount <= 0 || input.ValidityDays <= 0 {
+		return false, nil
+	}
+	exec := r.userBalanceSQL(ctx)
+	if exec == nil {
+		return false, fmt.Errorf("sql executor is not configured")
+	}
+	rows, err := exec.QueryContext(ctx, `
+		INSERT INTO user_bonus_credits (
+			user_id,
+			source,
+			initial_amount,
+			remaining_amount,
+			expires_at,
+			metadata,
+			created_at,
+			updated_at
+		)
+		VALUES (
+			$1,
+			'signup_bonus',
+			$2,
+			$2,
+			NOW() + make_interval(days => $3),
+			jsonb_build_object('activity', 'signup_bonus', 'validity_days', $3),
+			NOW(),
+			NOW()
+		)
+		ON CONFLICT (user_id, source) WHERE source = 'signup_bonus' DO NOTHING
+		RETURNING id
+	`, input.UserID, input.Amount, input.ValidityDays)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	granted := rows.Next()
+	if err := rows.Err(); err != nil {
+		return false, err
+	}
+	return granted, nil
+}
+
+func (r *userRepository) GrantTimeCardCredit(ctx context.Context, input service.TimeCardCreditGrantInput) (bool, error) {
+	if input.UserID <= 0 || input.Amount <= 0 || strings.TrimSpace(input.Source) == "" || input.ExpiresAt.IsZero() {
+		return false, nil
+	}
+	exec := r.userBalanceSQL(ctx)
+	if exec == nil {
+		return false, fmt.Errorf("sql executor is not configured")
+	}
+	source := strings.TrimSpace(input.Source)
+	metadata := map[string]any{
+		"activity":               "payment_time_card",
+		"order_id":               input.OrderID,
+		"package_id":             strings.TrimSpace(input.PackageID),
+		"package_name":           strings.TrimSpace(input.PackageName),
+		"validity_hours":         input.ValidityHours,
+		"validity_days":          input.ValidityDays,
+		"validity_months":        input.ValidityMonths,
+		"validity_business_days": input.ValidityBusinessDays,
+	}
+	if !input.PaidAt.IsZero() {
+		metadata["paid_at"] = input.PaidAt.UTC().Format(time.RFC3339)
+	}
+	rawMetadata, err := json.Marshal(metadata)
+	if err != nil {
+		return false, err
+	}
+
+	rows, err := exec.QueryContext(ctx, `
+		INSERT INTO user_bonus_credits (
+			user_id,
+			source,
+			initial_amount,
+			remaining_amount,
+			expires_at,
+			metadata,
+			created_at,
+			updated_at
+		)
+		VALUES ($1, $2, $3, $3, $4, $5::jsonb, NOW(), NOW())
+		ON CONFLICT DO NOTHING
+		RETURNING id
+	`, input.UserID, source, input.Amount, input.ExpiresAt, string(rawMetadata))
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	granted := rows.Next()
+	if err := rows.Err(); err != nil {
+		return false, err
+	}
+	return granted, nil
+}
+
+func (r *userRepository) ListActiveTimeCards(ctx context.Context, userID int64) ([]service.UserTimeCard, error) {
+	if userID <= 0 {
+		return nil, nil
+	}
+	exec := r.userBalanceSQL(ctx)
+	if exec == nil {
+		return nil, fmt.Errorf("sql executor is not configured")
+	}
+	rows, err := exec.QueryContext(ctx, `
+		SELECT
+			id,
+			source,
+			initial_amount,
+			remaining_amount,
+				expires_at,
+				COALESCE(metadata->>'package_id', ''),
+				COALESCE(metadata->>'package_name', ''),
+				COALESCE((metadata->>'validity_business_days')::int, 0),
+				created_at
+		FROM user_bonus_credits
+			WHERE user_id = $1
+				AND source LIKE 'payment_time_card:%'
+				AND remaining_amount > 0
+				AND expires_at > NOW()
+			ORDER BY expires_at ASC, id ASC
+	`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	cards := make([]service.UserTimeCard, 0)
+	for rows.Next() {
+		var card service.UserTimeCard
+		if err := rows.Scan(
+			&card.ID,
+			&card.Source,
+			&card.InitialAmount,
+			&card.RemainingAmount,
+			&card.ExpiresAt,
+			&card.PackageID,
+			&card.PackageName,
+			&card.ValidityBusinessDays,
+			&card.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		cards = append(cards, card)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return cards, nil
+}
+
+func (r *userRepository) HasSignupBonusByClientIP(ctx context.Context, clientIP string) (bool, error) {
+	return r.hasSignupBonusByColumn(ctx, "client_ip", clientIP)
+}
+
+func (r *userRepository) HasSignupBonusByDeviceFingerprint(ctx context.Context, fingerprint string) (bool, error) {
+	return r.hasSignupBonusByColumn(ctx, "device_fingerprint", fingerprint)
+}
+
+func (r *userRepository) HasSignupBonusByEmailDomain(ctx context.Context, domain string) (bool, error) {
+	return r.hasSignupBonusByColumn(ctx, "email_domain", strings.ToLower(strings.TrimSpace(domain)))
+}
+
+func (r *userRepository) hasSignupBonusByColumn(ctx context.Context, column, value string) (bool, error) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return false, nil
+	}
+	exec := r.userBalanceSQL(ctx)
+	if exec == nil {
+		return false, fmt.Errorf("sql executor is not configured")
+	}
+	query := fmt.Sprintf(`
+		SELECT EXISTS (
+			SELECT 1
+			FROM signup_risk_events
+			WHERE %s = $1
+				AND bonus_granted = true
+			LIMIT 1
+		)
+	`, column)
+	var exists bool
+	if err := scanSingleRow(ctx, exec, query, []any{value}, &exists); err != nil {
+		return false, err
+	}
+	return exists, nil
+}
+
+func (r *userRepository) RecordSignupRiskEvent(ctx context.Context, event service.SignupRiskEvent) error {
+	exec := r.userBalanceSQL(ctx)
+	if exec == nil {
+		return fmt.Errorf("sql executor is not configured")
+	}
+	reasonsJSON, err := json.Marshal(event.Reasons)
+	if err != nil {
+		return err
+	}
+	_, err = exec.ExecContext(ctx, `
+		INSERT INTO signup_risk_events (
+			user_id,
+			email,
+			email_domain,
+			client_ip,
+			device_fingerprint,
+			signup_source,
+			decision,
+			reasons,
+			bonus_granted,
+			created_at
+		)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW())
+	`, event.UserID, event.Email, event.EmailDomain, event.ClientIP, event.DeviceFingerprint, event.SignupSource, event.Decision, string(reasonsJSON), event.BonusGranted)
+	return err
+}
+
+func (r *userRepository) DeductEffectiveBalance(ctx context.Context, userID int64, amount float64) (float64, error) {
+	if amount <= 0 {
+		return r.GetEffectiveBalance(ctx, userID)
+	}
+	exec := r.userBalanceSQL(ctx)
+	if exec == nil {
+		return 0, fmt.Errorf("sql executor is not configured")
+	}
+
+	userRows, err := exec.QueryContext(ctx, `
+		SELECT id
+		FROM users
+		WHERE id = $1
+			AND deleted_at IS NULL
+		FOR UPDATE
+	`, userID)
+	if err != nil {
+		return 0, err
+	}
+	if !userRows.Next() {
+		if err := userRows.Close(); err != nil {
+			return 0, err
+		}
+		if err := userRows.Err(); err != nil {
+			return 0, err
+		}
+		return 0, service.ErrUserNotFound
+	}
+	if err := userRows.Close(); err != nil {
+		return 0, err
+	}
+	if err := userRows.Err(); err != nil {
+		return 0, err
+	}
+
+	rows, err := exec.QueryContext(ctx, `
+		SELECT id, remaining_amount
+		FROM user_bonus_credits
+		WHERE user_id = $1
+				AND remaining_amount > 0
+				AND expires_at > NOW()
+				AND (
+					COALESCE((metadata->>'validity_business_days')::int, 0) <= 0
+					OR EXTRACT(ISODOW FROM NOW() AT TIME ZONE 'Asia/Shanghai') BETWEEN 1 AND 5
+				)
+		ORDER BY expires_at ASC, id ASC
+		FOR UPDATE
+	`, userID)
+	if err != nil {
+		return 0, err
+	}
+
+	remaining := amount
+	type bonusDeduction struct {
+		id     int64
+		amount float64
+	}
+	deductions := make([]bonusDeduction, 0)
+	for rows.Next() && remaining > 0 {
+		var (
+			id             int64
+			remainingBonus float64
+		)
+		if err := rows.Scan(&id, &remainingBonus); err != nil {
+			_ = rows.Close()
+			return 0, err
+		}
+		deduct := remainingBonus
+		if deduct > remaining {
+			deduct = remaining
+		}
+		if deduct > 0 {
+			deductions = append(deductions, bonusDeduction{id: id, amount: deduct})
+			remaining -= deduct
+		}
+	}
+	if err := rows.Close(); err != nil {
+		return 0, err
+	}
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+
+	for _, d := range deductions {
+		if _, err := exec.ExecContext(ctx, `
+			UPDATE user_bonus_credits
+			SET remaining_amount = remaining_amount - $1,
+				updated_at = NOW()
+			WHERE id = $2
+		`, d.amount, d.id); err != nil {
+			return 0, err
+		}
+	}
+
+	if remaining > 0 {
+		if _, err := exec.ExecContext(ctx, `
+			UPDATE users
+			SET balance = balance - $1,
+				updated_at = NOW()
+			WHERE id = $2
+				AND deleted_at IS NULL
+		`, remaining, userID); err != nil {
+			return 0, err
+		}
+	}
+
+	return r.GetEffectiveBalance(ctx, userID)
+}
+
+
+func lockPersonalWallet(ctx context.Context, client *dbent.Client, id int64) error {
+	_, err := client.User.Query().Where(dbuser.IDEQ(id)).ForUpdate().OnlyID(ctx)
+	return translatePersistenceError(err, service.ErrUserNotFound, nil)
 }

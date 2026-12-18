@@ -142,7 +142,7 @@ func (s *OpenAIGatewayService) forwardResponsesViaRawChatCompletionsWithModel(
 			responsesReq.Reasoning.Effort = gjson.GetBytes(body, "reasoning.effort").String()
 		}
 	}
-	if err := validateGPT61CompatRequest(body, upstreamModel); err != nil {
+	if err := validateGPT61CompatRequestForAccount(account, body, upstreamModel); err != nil {
 		return nil, rejectGatewayRequest(c, writeOpenAIResponsesFallbackError, err.Error(), err)
 	}
 	feature := responsesNativeMedia(effectiveTools, responsesReq.Input)

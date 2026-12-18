@@ -439,10 +439,19 @@ const (
 	SettingKeyCustomEndpoints             = "custom_endpoints"  // 自定义端点列表（JSON 数组）
 
 	// 默认配置
-	SettingKeyDefaultConcurrency   = "default_concurrency"    // 新用户默认并发量
-	SettingKeyDefaultBalance       = "default_balance"        // 新用户默认余额
-	SettingKeyDefaultSubscriptions = "default_subscriptions"  // 新用户默认订阅列表（JSON）
-	SettingKeyDefaultUserRPMLimit  = "default_user_rpm_limit" // 新用户默认 RPM 限制（0 = 不限制）
+	SettingKeyDefaultConcurrency                   = "default_concurrency"                        // 新用户默认并发量
+	SettingKeyDefaultBalance                       = "default_balance"                            // 新用户默认余额
+	SettingKeyDefaultSubscriptions                 = "default_subscriptions"                      // 新用户默认订阅列表（JSON）
+	SettingKeyDefaultUserRPMLimit                  = "default_user_rpm_limit"                     // 新用户默认 RPM 限制（0 = 不限制）
+	SettingKeySignupBonusEnabled                   = "signup_bonus_enabled"                       // 是否启用新用户注册赠送额度
+	SettingKeySignupBonusAmount                    = "signup_bonus_amount"                        // 新用户注册赠送额度
+	SettingKeySignupBonusDays                      = "signup_bonus_validity_days"                 // 新用户注册赠送额度有效天数
+	SettingKeySignupRiskControlEnabled             = "signup_risk_control_enabled"                // 是否启用注册赠送额度风控
+	SettingKeySignupRiskEmailDomainBlacklist       = "signup_risk_email_domain_blacklist"         // 注册风控邮箱域名黑名单（JSON 数组）
+	SettingKeySignupRiskEmailDomainOnceAllowlist   = "signup_risk_email_domain_once_allowlist"    // 邮箱域名“一域一次”豁免名单（JSON 数组）
+	SettingKeySignupRiskBlockBonusOnRepeatedIP     = "signup_risk_block_bonus_on_repeated_ip"     // 同 IP 只允许领取一次注册赠送额度
+	SettingKeySignupRiskBlockBonusOnRepeatedDevice = "signup_risk_block_bonus_on_repeated_device" // 同设备指纹只允许领取一次注册赠送额度
+	SettingKeySignupRiskBlockBonusOnRepeatedDomain = "signup_risk_block_bonus_on_repeated_domain" // 非豁免邮箱域只允许领取一次注册赠送额度
 
 	// 第三方认证来源默认授予配置
 	SettingKeyAuthSourceDefaultEmailBalance             = "auth_source_default_email_balance"

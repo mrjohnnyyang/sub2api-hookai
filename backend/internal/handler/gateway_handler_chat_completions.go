@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ip"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	middleware2 "github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
@@ -109,6 +110,10 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 	setOpsEndpointContext(c, "", int16(service.RequestTypeFromLegacy(reqStream, false)))
 	pricingCtx, pricingAt := service.WithGatewayTokenRequestPricing(c.Request.Context())
 	c.Request = c.Request.WithContext(pricingCtx)
+
+	if h.tryOpenAICompatChatCompletionsForAntigravityGroup(c, apiKey, subject, reqLog, body, reqModel, reqStream, requestStart, &streamStarted) {
+		return
+	}
 
 	// 解析渠道级模型映射
 	channelMapping, _ := h.gatewayService.ResolveChannelMappingAndRestrict(c.Request.Context(), apiKey.GroupID, reqModel)
@@ -653,6 +658,207 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 		submitForwardUsage(result)
 		return
 	}
+}
+
+func (h *GatewayHandler) tryOpenAICompatChatCompletionsForAntigravityGroup(
+	c *gin.Context,
+	apiKey *service.APIKey,
+	subject middleware2.AuthSubject,
+	reqLog *zap.Logger,
+	body []byte,
+	reqModel string,
+	reqStream bool,
+	requestStart time.Time,
+	streamStarted *bool,
+) bool {
+	if h == nil || h.openAIGatewayService == nil || apiKey == nil || apiKey.Group == nil || apiKey.Group.Platform != service.PlatformAntigravity {
+		return false
+	}
+
+	channelMapping, _ := h.openAIGatewayService.ResolveChannelMappingAndRestrict(c.Request.Context(), apiKey.GroupID, reqModel)
+	selectionModel := reqModel
+	if channelMapping.Mapped {
+		selectionModel = channelMapping.MappedModel
+	}
+
+	sessionHash := h.openAIGatewayService.GenerateSessionHash(c, body)
+	selection, _, err := h.openAIGatewayService.SelectAccountWithSchedulerForCapability(
+		c.Request.Context(),
+		apiKey.GroupID,
+		"",
+		sessionHash,
+		selectionModel,
+		nil,
+		service.OpenAIUpstreamTransportAny,
+		service.OpenAIEndpointCapabilityChatCompletions,
+		false,
+		false,
+		true,
+	)
+	if err != nil || selection == nil || selection.Account == nil {
+		return false
+	}
+
+	account := selection.Account
+	if account.Platform != service.PlatformOpenAI {
+		if selection.ReleaseFunc != nil {
+			selection.ReleaseFunc()
+		}
+		return false
+	}
+
+	reqLog = reqLog.With(zap.Int64("account_id", account.ID), zap.String("account_platform", account.Platform))
+
+	if decision := h.checkSecurityAudit(c, reqLog, apiKey, subject, service.ContentModerationProtocolOpenAIChat, reqModel, body); decision != nil && !decision.AllowNextStage {
+		if selection.ReleaseFunc != nil {
+			selection.ReleaseFunc()
+		}
+		h.chatCompletionsErrorResponse(c, securityAuditStatus(decision), securityAuditErrorCode(decision), securityAuditMessage(decision))
+		return true
+	}
+
+	if h.errorPassthroughService != nil {
+		service.BindErrorPassthroughService(c, h.errorPassthroughService)
+	}
+
+	subscription, _ := middleware2.GetSubscriptionFromContext(c)
+	service.SetOpsLatencyMs(c, service.OpsAuthLatencyMsKey, time.Since(requestStart).Milliseconds())
+
+	userReleaseFunc, err := h.concurrencyHelper.AcquireUserSlotWithWait(c, subject.UserID, subject.Concurrency, apiKey.ID, apiKey.ConcurrencyLimit, reqStream, streamStarted)
+	if err != nil {
+		if selection.ReleaseFunc != nil {
+			selection.ReleaseFunc()
+		}
+		reqLog.Warn("gateway.cc.openai_compat.user_slot_acquire_failed", zap.Error(err))
+		h.handleConcurrencyError(c, err, "user", *streamStarted)
+		return true
+	}
+	userReleaseFunc = wrapReleaseOnDone(c.Request.Context(), userReleaseFunc)
+	if userReleaseFunc != nil {
+		defer userReleaseFunc()
+	}
+
+	if err := h.billingCacheService.CheckBillingEligibility(c.Request.Context(), apiKey.User, apiKey, apiKey.Group, subscription, service.QuotaPlatform(c.Request.Context(), apiKey)); err != nil {
+		if selection.ReleaseFunc != nil {
+			selection.ReleaseFunc()
+		}
+		reqLog.Info("gateway.cc.openai_compat.billing_check_failed", zap.Error(err))
+		status, code, message, retryAfter := billingErrorDetails(err)
+		if retryAfter > 0 {
+			c.Header("Retry-After", strconv.Itoa(retryAfter))
+		}
+		h.handleStreamingAwareError(c, status, code, message, *streamStarted)
+		return true
+	}
+
+	setOpsSelectedAccount(c, account.ID, account.Platform)
+
+	accountReleaseFunc := selection.ReleaseFunc
+	if !selection.Acquired {
+		if selection.WaitPlan == nil {
+			markOpsRoutingCapacityLimited(c)
+			h.chatCompletionsErrorResponse(c, http.StatusServiceUnavailable, "api_error", "No available accounts")
+			return true
+		}
+		accountReleaseFunc, err = h.concurrencyHelper.AcquireAccountSlotWithWaitTimeout(
+			c,
+			account.ID,
+			selection.WaitPlan.MaxConcurrency,
+			selection.WaitPlan.Timeout,
+			reqStream,
+			streamStarted,
+		)
+		if err != nil {
+			reqLog.Warn("gateway.cc.openai_compat.account_slot_acquire_failed", zap.Error(err))
+			h.handleConcurrencyError(c, err, "account", *streamStarted)
+			return true
+		}
+	}
+	accountReleaseFunc = wrapReleaseOnDone(c.Request.Context(), accountReleaseFunc)
+
+	forwardBody := body
+	if channelMapping.Mapped {
+		forwardBody = h.openAIGatewayService.ReplaceModelInBody(body, channelMapping.MappedModel)
+	}
+
+	writerSizeBeforeForward := c.Writer.Size()
+	result, err := func() (*service.OpenAIForwardResult, error) {
+		defer func() {
+			if accountReleaseFunc != nil {
+				accountReleaseFunc()
+			}
+		}()
+		return h.openAIGatewayService.ForwardAsChatCompletions(c.Request.Context(), c, account, forwardBody, h.openAIGatewayService.ExtractSessionID(c, body), "")
+	}()
+	if err != nil {
+		var failoverErr *service.UpstreamFailoverError
+		if errors.As(err, &failoverErr) {
+			h.openAIGatewayService.ReportOpenAIAccountScheduleResult(account, account.GetMappedModel(selectionModel), false, nil)
+			if c.Writer.Size() != writerSizeBeforeForward {
+				h.handleCCFailoverExhausted(c, failoverErr, true)
+				return true
+			}
+			h.handleCCFailoverExhausted(c, failoverErr, *streamStarted)
+			return true
+		}
+		h.openAIGatewayService.ReportOpenAIAccountScheduleResult(account, account.GetMappedModel(selectionModel), false, nil)
+		upstreamErrorAlreadyCommunicated := openAIForwardErrorAlreadyCommunicated(c, writerSizeBeforeForward, err)
+		wroteFallback := false
+		if !upstreamErrorAlreadyCommunicated {
+			wroteFallback = h.ensureForwardErrorResponse(c, *streamStarted)
+		}
+		reqLog.Warn("gateway.cc.openai_compat.forward_failed",
+			zap.Bool("fallback_error_response_written", wroteFallback),
+			zap.Bool("upstream_error_response_already_written", upstreamErrorAlreadyCommunicated),
+			zap.Error(err),
+		)
+		return true
+	}
+
+	if result != nil {
+		h.openAIGatewayService.ReportOpenAIAccountScheduleResult(account, account.GetMappedModel(selectionModel), true, result.FirstTokenMs)
+	} else {
+		h.openAIGatewayService.ReportOpenAIAccountScheduleResult(account, account.GetMappedModel(selectionModel), true, nil)
+	}
+
+	userAgent := c.GetHeader("User-Agent")
+	clientIP := ip.GetClientIP(c)
+	inboundEndpoint := GetInboundEndpoint(c)
+	upstreamEndpoint := resolveOpenAIUpstreamEndpoint(c, account, result)
+	requestPayloadHash := service.HashUsageRequestPayload(body)
+	upstreamModel := ""
+	if result != nil {
+		upstreamModel = result.UpstreamModel
+	}
+
+	h.submitUsageRecordTask(c.Request.Context(), func(ctx context.Context) {
+		if err := h.openAIGatewayService.RecordUsage(ctx, &service.OpenAIRecordUsageInput{
+			Result:             result,
+			APIKey:             apiKey,
+			User:               apiKey.User,
+			Account:            account,
+			Subscription:       subscription,
+			InboundEndpoint:    inboundEndpoint,
+			UpstreamEndpoint:   upstreamEndpoint,
+			UserAgent:          userAgent,
+			IPAddress:          clientIP,
+			RequestPayloadHash: requestPayloadHash,
+			APIKeyService:      h.apiKeyService,
+			ChannelUsageFields: channelMapping.ToUsageFields(reqModel, upstreamModel),
+		}); err != nil {
+			logger.L().With(
+				zap.String("component", "handler.gateway.chat_completions.openai_compat"),
+				zap.Int64("user_id", subject.UserID),
+				zap.Int64("api_key_id", apiKey.ID),
+				zap.Any("group_id", apiKey.GroupID),
+				zap.String("model", reqModel),
+				zap.Int64("account_id", account.ID),
+			).Error("gateway.cc.openai_compat.record_usage_failed", zap.Error(err))
+		}
+	})
+
+	reqLog.Debug("gateway.cc.openai_compat.request_completed")
+	return true
 }
 
 // chatCompletionsErrorResponse writes an error in OpenAI Chat Completions format.

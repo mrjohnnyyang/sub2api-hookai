@@ -28,7 +28,7 @@ func (s *PaymentService) GetPublicOrderByResumeToken(ctx context.Context, token 
 	snapshot := psOrderProviderSnapshot(order)
 	orderProviderInstanceID := strings.TrimSpace(psStringValue(order.ProviderInstanceID))
 	orderProviderKey := strings.TrimSpace(psStringValue(order.ProviderKey))
-	if snapshot != nil {
+	if snapshot != nil && snapshot.HasProviderBinding() {
 		if snapshot.ProviderInstanceID != "" {
 			orderProviderInstanceID = snapshot.ProviderInstanceID
 		}

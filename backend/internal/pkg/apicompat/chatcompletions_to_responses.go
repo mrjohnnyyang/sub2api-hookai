@@ -266,9 +266,11 @@ func chatAssistantToResponses(m ChatMessage, anthropicCache bool) ([]ResponsesIn
 	var items []ResponsesInputItem
 	content := ""
 
-	if m.ReasoningContent != "" {
-		content = "<thinking>" + m.ReasoningContent + "</thinking>"
-	}
+	// NOTE(hookai): Do not inject historical m.ReasoningContent as literal
+	// <thinking>...</thinking> text into Responses output_text. Feeding fake
+	// thinking tags back as ordinary assistant text causes models to mimic
+	// <thinking> in visible replies, recursively nest tags, and corrupt XML
+	// tool/summary boundaries.
 
 	// Emit assistant message with output_text if content is non-empty.
 	if len(m.Content) > 0 {
@@ -276,12 +278,7 @@ func chatAssistantToResponses(m ChatMessage, anthropicCache bool) ([]ResponsesIn
 		if err != nil {
 			return nil, err
 		}
-		if s != "" {
-			if content != "" {
-				content += "\n"
-			}
-			content += s
-		}
+		content = s
 	}
 
 	if content != "" {
@@ -298,9 +295,7 @@ func chatAssistantToResponses(m ChatMessage, anthropicCache bool) ([]ResponsesIn
 				}
 				if hasCache {
 					parts = nil
-					if m.ReasoningContent != "" {
-						parts = append(parts, ResponsesContentPart{Type: "output_text", Text: "<thinking>" + m.ReasoningContent + "</thinking>"})
-					}
+					// NOTE(hookai): Do not inject historical m.ReasoningContent as literal <thinking> text.
 					for _, raw := range original {
 						// Use the existing parser for reasoning and other supported
 						// assistant fragments; only their block boundary changes.
@@ -351,8 +346,8 @@ func chatAssistantToResponses(m ChatMessage, anthropicCache bool) ([]ResponsesIn
 // - JSON string
 // - JSON array of typed parts (e.g. [{"type":"text","text":"..."}])
 //
-// For structured thinking/reasoning parts, it preserves semantics by wrapping
-// the text in explicit tags so downstream can still distinguish it from normal text.
+// Structured thinking/reasoning parts are dropped rather than wrapped in
+// literal <thinking> tags to prevent models from mimicking tags in output text.
 func parseAssistantContent(raw json.RawMessage) (string, error) {
 	if len(raw) == 0 {
 		return "", nil
@@ -378,31 +373,12 @@ func parseAssistantContent(raw json.RawMessage) (string, error) {
 	for _, p := range parts {
 		typ, _ := p["type"].(string)
 		text, _ := p["text"].(string)
-		thinking, _ := p["thinking"].(string)
 
 		switch typ {
 		case "thinking", "reasoning":
-			if thinking != "" {
-				if err := write("<thinking>"); err != nil {
-					return "", err
-				}
-				if err := write(thinking); err != nil {
-					return "", err
-				}
-				if err := write("</thinking>"); err != nil {
-					return "", err
-				}
-			} else if text != "" {
-				if err := write("<thinking>"); err != nil {
-					return "", err
-				}
-				if err := write(text); err != nil {
-					return "", err
-				}
-				if err := write("</thinking>"); err != nil {
-					return "", err
-				}
-			}
+			// NOTE(hookai): Drop structured thinking/reasoning parts rather than
+			// injecting literal <thinking>...</thinking> tags into output_text.
+			continue
 		default:
 			if text != "" {
 				if err := write(text); err != nil {

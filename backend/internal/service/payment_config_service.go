@@ -2,6 +2,8 @@ package service
 
 import (
 	"context"
+	"encoding/json"
+	"time"
 	"fmt"
 	"math"
 	"os"
@@ -39,12 +41,18 @@ const (
 	SettingCancelWindowUnit              = "CANCEL_RATE_LIMIT_UNIT"
 	SettingCancelWindowMode              = "CANCEL_RATE_LIMIT_WINDOW_MODE"
 	SettingAlipayForceQRCode             = "ALIPAY_FORCE_QRCODE"
+	SettingBalanceRechargePackages       = "PAYMENT_BALANCE_RECHARGE_PACKAGES"
+	SettingInviteDiscountEnabled         = "PAYMENT_INVITE_DISCOUNT_ENABLED"
+	SettingInviteDiscountPercent         = "PAYMENT_INVITE_DISCOUNT_PERCENT"
+	SettingInviteDiscountGroupOnly       = "PAYMENT_INVITE_DISCOUNT_GROUP_ONLY"
+	SettingInviteDiscountGroupSourceName = "PAYMENT_INVITE_DISCOUNT_GROUP_SOURCE"
 	SettingAlipayMobilePrecreateDeepLink = "ALIPAY_MOBILE_PRECREATE_DEEP_LINK"
 )
 
 // Default values for payment configuration settings.
 const (
-	defaultOrderTimeoutMin  = 30
+	defaultMinRechargeAmount = 20
+	defaultOrderTimeoutMin   = 30
 	defaultMaxPendingOrders = 3
 )
 
@@ -83,7 +91,9 @@ type PaymentConfig struct {
 	CancelRateLimitMode    string `json:"cancel_rate_limit_window_mode"`
 
 	// Force Alipay mobile users to use QR code instead of mobile redirect
-	AlipayForceQRCode bool `json:"alipay_force_qrcode"`
+	AlipayForceQRCode       bool                     `json:"alipay_force_qrcode"`
+	BalanceRechargePackages []BalanceRechargePackage `json:"balance_recharge_packages,omitempty"`
+	InviteDiscount          InviteDiscountConfig     `json:"invite_discount"`
 	// Use Alipay face-to-face precreate and an app deep link on mobile clients.
 	AlipayMobilePrecreateDeepLink bool `json:"alipay_mobile_precreate_deep_link"`
 }
@@ -156,6 +166,48 @@ type MethodLimitsResponse struct {
 	Methods   map[string]MethodLimits `json:"methods"`
 	GlobalMin float64                 `json:"global_min"` // 0 = no minimum
 	GlobalMax float64                 `json:"global_max"` // 0 = no maximum
+}
+
+type BalanceRechargePackage struct {
+	ID                   string  `json:"id"`
+	Name                 string  `json:"name"`
+	Description          string  `json:"description"`
+	Price                float64 `json:"price"`
+	CreditAmount         float64 `json:"credit_amount"`
+	ProductName          string  `json:"product_name"`
+	Enabled              bool    `json:"enabled"`
+	SortOrder            int     `json:"sort_order"`
+	ValidityHours        int     `json:"validity_hours,omitempty"`
+	ValidityDays         int     `json:"validity_days,omitempty"`
+	ValidityMonths       int     `json:"validity_months,omitempty"`
+	ValidityBusinessDays int     `json:"validity_business_days,omitempty"`
+}
+
+func (p BalanceRechargePackage) HasValidity() bool {
+	return p.ValidityHours > 0 || p.ValidityDays > 0 || p.ValidityMonths > 0 || p.ValidityBusinessDays > 0
+}
+
+func (p BalanceRechargePackage) ExpiresAtFrom(start time.Time) (time.Time, bool) {
+	if p.ValidityBusinessDays > 0 {
+		return addBusinessDaysExpiry(start, p.ValidityBusinessDays), true
+	}
+	if p.ValidityMonths > 0 {
+		return start.AddDate(0, p.ValidityMonths, 0), true
+	}
+	if p.ValidityDays > 0 {
+		return start.AddDate(0, 0, p.ValidityDays), true
+	}
+	if p.ValidityHours > 0 {
+		return start.Add(time.Duration(p.ValidityHours) * time.Hour), true
+	}
+	return time.Time{}, false
+}
+
+type InviteDiscountConfig struct {
+	Enabled     bool    `json:"enabled"`
+	Percent     float64 `json:"percent"`
+	GroupOnly   bool    `json:"group_only"`
+	GroupSource string  `json:"group_source"`
 }
 
 type CreateProviderInstanceRequest struct {
@@ -249,7 +301,11 @@ func (s *PaymentConfigService) GetPaymentConfig(ctx context.Context) (*PaymentCo
 		SettingHelpImageURL, SettingHelpText,
 		SettingCancelRateLimitOn, SettingCancelRateLimitMax,
 		SettingCancelWindowSize, SettingCancelWindowUnit, SettingCancelWindowMode,
-		SettingAlipayForceQRCode, SettingAlipayMobilePrecreateDeepLink,
+		SettingAlipayForceQRCode,
+		SettingBalanceRechargePackages,
+		SettingInviteDiscountEnabled, SettingInviteDiscountPercent,
+		SettingInviteDiscountGroupOnly, SettingInviteDiscountGroupSourceName,
+		SettingAlipayMobilePrecreateDeepLink,
 		SettingPaymentVisibleMethodAlipayEnabled, SettingPaymentVisibleMethodAlipaySource,
 		SettingPaymentVisibleMethodWxpayEnabled, SettingPaymentVisibleMethodWxpaySource,
 	}
@@ -266,7 +322,7 @@ func (s *PaymentConfigService) GetPaymentConfig(ctx context.Context) (*PaymentCo
 func (s *PaymentConfigService) parsePaymentConfig(vals map[string]string) *PaymentConfig {
 	cfg := &PaymentConfig{
 		Enabled:                   vals[SettingPaymentEnabled] == "true",
-		MinAmount:                 pcParseFloat(vals[SettingMinRechargeAmount], 1),
+		MinAmount:                 pcParseFloat(vals[SettingMinRechargeAmount], defaultMinRechargeAmount),
 		MaxAmount:                 pcParseFloat(vals[SettingMaxRechargeAmount], 0),
 		DailyLimit:                pcParseFloat(vals[SettingDailyRechargeLimit], 0),
 		OrderTimeoutMin:           pcParseInt(vals[SettingOrderTimeoutMinutes], defaultOrderTimeoutMin),
@@ -289,7 +345,14 @@ func (s *PaymentConfigService) parsePaymentConfig(vals map[string]string) *Payme
 		CancelRateLimitUnit:    vals[SettingCancelWindowUnit],
 		CancelRateLimitMode:    vals[SettingCancelWindowMode],
 
-		AlipayForceQRCode:             vals[SettingAlipayForceQRCode] == "true",
+		AlipayForceQRCode: vals[SettingAlipayForceQRCode] == "true",
+		BalanceRechargePackages: parseBalanceRechargePackages(vals[SettingBalanceRechargePackages]),
+		InviteDiscount: InviteDiscountConfig{
+			Enabled:     vals[SettingInviteDiscountEnabled] == "true",
+			Percent:     normalizePaymentDiscountPercent(pcParseFloat(vals[SettingInviteDiscountPercent], 0)),
+			GroupOnly:   vals[SettingInviteDiscountGroupOnly] == "true",
+			GroupSource: strings.TrimSpace(vals[SettingInviteDiscountGroupSourceName]),
+		},
 		AlipayMobilePrecreateDeepLink: vals[SettingAlipayMobilePrecreateDeepLink] == "true",
 	}
 	cfg.RechargeBonusMode, _ = NormalizeRechargeBonusMode(vals[SettingRechargeBonusMode])
@@ -577,6 +640,57 @@ func pcParseInt(s string, defaultVal int) int {
 		return defaultVal
 	}
 	return v
+}
+
+func normalizePaymentDiscountPercent(v float64) float64 {
+	if math.IsNaN(v) || math.IsInf(v, 0) || v <= 0 {
+		return 0
+	}
+	if v >= 100 {
+		return 100
+	}
+	return v
+}
+
+func parseBalanceRechargePackages(raw string) []BalanceRechargePackage {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil
+	}
+	var packages []BalanceRechargePackage
+	if err := json.Unmarshal([]byte(raw), &packages); err != nil {
+		return nil
+	}
+	out := make([]BalanceRechargePackage, 0, len(packages))
+	seen := make(map[string]struct{}, len(packages))
+	for _, pkg := range packages {
+		pkg.ID = strings.TrimSpace(pkg.ID)
+		pkg.Name = strings.TrimSpace(pkg.Name)
+		pkg.Description = strings.TrimSpace(pkg.Description)
+		pkg.ProductName = strings.TrimSpace(pkg.ProductName)
+		if pkg.ID == "" || pkg.Name == "" || pkg.Price <= 0 || pkg.CreditAmount <= 0 || !pkg.Enabled {
+			continue
+		}
+		if _, ok := seen[pkg.ID]; ok {
+			continue
+		}
+		seen[pkg.ID] = struct{}{}
+		out = append(out, pkg)
+	}
+	return out
+}
+
+func findBalanceRechargePackage(packages []BalanceRechargePackage, packageID string) *BalanceRechargePackage {
+	packageID = strings.TrimSpace(packageID)
+	if packageID == "" {
+		return nil
+	}
+	for i := range packages {
+		if packages[i].ID == packageID {
+			return &packages[i]
+		}
+	}
+	return nil
 }
 
 func buildVisibleMethodSourceAvailability(instances []*dbent.PaymentProviderInstance) map[string]bool {

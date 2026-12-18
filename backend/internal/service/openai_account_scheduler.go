@@ -1015,6 +1015,11 @@ func (s *defaultOpenAIAccountScheduler) selectBySessionHash(
 		clearBinding()
 		return nil, false, nil
 	}
+	if !req.PreserveStickyBinding && !req.DisableStickyEscape && !req.StrictSessionAffinity &&
+		s.service.openAIIQShouldYieldSticky(ctx, account, req.GroupID, req.Platform, req.RequestedModel, req.RequireCompact, req.ExcludedIDs, req.RequiredCapability) {
+		slog.Info("openai_iq_sticky_yield", "path", "scheduler_sticky", "sticky_account_id", account.ID, "sticky_iq_status", openAIIQStatus(account), "group_id", derefGroupID(req.GroupID))
+		return nil, true, nil
+	}
 	if denied := s.service.priorityLatencyAdmission(req, account); denied != nil {
 		if priorityLatencyOwnershipBound(req) {
 			return nil, false, denied
@@ -1083,11 +1088,31 @@ func (s *defaultOpenAIAccountScheduler) selectBySessionHash(
 	return nil, false, nil
 }
 
-func openAIAccountSchedulingPriority(account *Account) int {
+func openAIStickyAccountMatchesGroup(account *Account, groupID *int64) bool {
 	if account == nil {
-		return 0
+		return false
 	}
-	return account.Priority
+	if !account.HasOpenAIAccessTokenForScheduling() {
+		return false
+	}
+	if groupID == nil {
+		return len(account.AccountGroups) == 0 && len(account.GroupIDs) == 0
+	}
+	for _, accountGroupID := range account.GroupIDs {
+		if accountGroupID == *groupID {
+			return true
+		}
+	}
+	for _, accountGroup := range account.AccountGroups {
+		if accountGroup.GroupID == *groupID {
+			return true
+		}
+	}
+	return false
+}
+
+func openAIAccountSchedulingPriority(account *Account) int {
+	return openAIEffectiveSchedulingPriority(account)
 }
 
 func (s *defaultOpenAIAccountScheduler) shouldEscapeStickyAccount(accountID int64, cfg openAIStickyEscapeConfig) (reason string, errorRate float64, ttft float64, shouldEscape bool) {
@@ -1165,8 +1190,8 @@ func isOpenAIAccountCandidateBetter(left openAIAccountCandidateScore, right open
 	if left.score != right.score {
 		return left.score > right.score
 	}
-	if left.account.Priority != right.account.Priority {
-		return left.account.Priority < right.account.Priority
+	if cmp := compareOpenAIIQScheduleOrder(left.account, right.account); cmp != 0 {
+		return cmp < 0
 	}
 	leftLoad := accountLoadPreferenceRate(left.account, left.loadInfo.LoadRate)
 	rightLoad := accountLoadPreferenceRate(right.account, right.loadInfo.LoadRate)
@@ -1682,8 +1707,8 @@ func sortOpenAICompactRetryCandidates(pool []openAIAccountCandidateScore) []open
 	ordered := append([]openAIAccountCandidateScore(nil), pool...)
 	sort.SliceStable(ordered, func(i, j int) bool {
 		a, b := ordered[i], ordered[j]
-		if a.account.Priority != b.account.Priority {
-			return a.account.Priority < b.account.Priority
+		if cmp := compareOpenAIIQScheduleOrder(a.account, b.account); cmp != 0 {
+			return cmp < 0
 		}
 		aLoad := accountLoadPreferenceRate(a.account, a.loadInfo.LoadRate)
 		bLoad := accountLoadPreferenceRate(b.account, b.loadInfo.LoadRate)
@@ -2965,7 +2990,7 @@ func (s *OpenAIGatewayService) SelectAccountWithSchedulerForImages(
 // zeroing out capacity. The retry re-runs the exact same selection with the
 // quarantine checks bypassed, so healthy proxies always win the first pass
 // and quarantined ones only serve when nothing else can.
-func (s *OpenAIGatewayService) selectAccountWithScheduler(
+func (s *OpenAIGatewayService) selectAccountWithSchedulerForGroup(
 	ctx context.Context,
 	groupID *int64,
 	previousResponseID string,
@@ -2997,6 +3022,61 @@ func (s *OpenAIGatewayService) selectAccountWithScheduler(
 	}
 	s.logOpenAIProxyStreamQuarantineFailOpen(requestedModel, blocked)
 	return s.selectAccountWithSchedulerOnce(withOpenAIProxyStreamQuarantineBypass(ctx), groupID, previousResponseID, sessionHash, requestedModel, excludedIDs, requiredTransport, requiredCapability, requiredImageCapability, requireCompact, platform, previousResponseCanMove, useUpstreamTokenCost)
+}
+
+func (s *OpenAIGatewayService) selectAccountWithScheduler(
+	ctx context.Context,
+	groupID *int64,
+	previousResponseID string,
+	sessionHash string,
+	requestedModel string,
+	excludedIDs map[int64]struct{},
+	requiredTransport OpenAIUpstreamTransport,
+	requiredCapability OpenAIEndpointCapability,
+	requiredImageCapability OpenAIImagesCapability,
+	requireCompact bool,
+	platform string,
+	previousResponseCanMove bool,
+	useUpstreamTokenCost bool,
+) (selection *AccountSelectionResult, decision OpenAIAccountScheduleDecision, err error) {
+	selection, decision, err = s.selectAccountWithSchedulerForGroup(ctx, groupID, previousResponseID, sessionHash, requestedModel, excludedIDs, requiredTransport, requiredCapability, requiredImageCapability, requireCompact, platform, previousResponseCanMove, useUpstreamTokenCost)
+	if err == nil || groupID == nil || openAIMediaRouteExcluded(ctx) {
+		return selection, decision, err
+	}
+	if !errors.Is(err, ErrNoAvailableAccounts) && !errors.Is(err, ErrNoAvailableCompactAccounts) {
+		return selection, decision, err
+	}
+	if NormalizeOpenAICompatiblePlatform(platform) != PlatformOpenAI {
+		return selection, decision, err
+	}
+	// For images, allow SelectAccountWithSchedulerForImages to downgrade
+	// Native -> Basic within the primary group before falling back across groups.
+	if requiredImageCapability == OpenAIImagesCapabilityNative {
+		return selection, decision, err
+	}
+	visited := map[int64]struct{}{*groupID: {}}
+	currentID := *groupID
+	for hop := 0; hop < openAIFallbackGroupMaxHops; hop++ {
+		nextID, ok := s.nextOpenAIFallbackGroupID(ctx, currentID, visited)
+		if !ok {
+			break
+		}
+		visited[nextID] = struct{}{}
+		currentID = nextID
+		fallbackGroupID := nextID
+		slog.Warn("openai_empty_pool_fallback",
+			"from_group_id", *groupID,
+			"fallback_group_id", fallbackGroupID,
+			"model", requestedModel)
+		fbSel, fbDec, fbErr := s.selectAccountWithSchedulerForGroup(ctx, &fallbackGroupID, previousResponseID, sessionHash, requestedModel, excludedIDs, requiredTransport, requiredCapability, requiredImageCapability, requireCompact, platform, previousResponseCanMove, useUpstreamTokenCost)
+		if fbErr == nil {
+			return fbSel, fbDec, nil
+		}
+		if !errors.Is(fbErr, ErrNoAvailableAccounts) && !errors.Is(fbErr, ErrNoAvailableCompactAccounts) {
+			return fbSel, fbDec, fbErr
+		}
+	}
+	return selection, decision, err
 }
 
 type openAIGroupPrivacyRequirementContextKey struct{}

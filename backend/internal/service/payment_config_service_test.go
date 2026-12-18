@@ -98,8 +98,8 @@ func TestParsePaymentConfig(t *testing.T) {
 		if cfg.Enabled {
 			t.Fatal("expected Enabled=false by default")
 		}
-		if cfg.MinAmount != 1 {
-			t.Fatalf("expected MinAmount=1, got %v", cfg.MinAmount)
+		if cfg.MinAmount != 20 {
+			t.Fatalf("expected MinAmount=20, got %v", cfg.MinAmount)
 		}
 		if cfg.MaxAmount != 0 {
 			t.Fatalf("expected MaxAmount=0 (no limit), got %v", cfg.MaxAmount)
@@ -235,6 +235,27 @@ func TestParsePaymentConfig(t *testing.T) {
 			t.Fatalf("expected empty EnabledTypes for empty string, got %v", cfg.EnabledTypes)
 		}
 	})
+}
+
+func TestParseBalanceRechargePackagesExcludesDisabledPackages(t *testing.T) {
+	t.Parallel()
+
+	packages := parseBalanceRechargePackages(`[
+		{"id":"day-100","name":"日卡","price":20,"credit_amount":100,"enabled":true},
+		{"id":"workday-600","name":"工作日卡","price":88,"credit_amount":600,"enabled":false},
+		{"id":"week-888","name":"周卡","price":120,"credit_amount":888,"enabled":false},
+		{"id":"month-3500","name":"月卡","price":500,"credit_amount":4000,"enabled":false}
+	]`)
+
+	if len(packages) != 1 || packages[0].ID != "day-100" {
+		t.Fatalf("available packages = %#v, want only day-100", packages)
+	}
+	if findBalanceRechargePackage(packages, "week-888") != nil {
+		t.Fatal("disabled week card must not be available for order creation")
+	}
+	if findBalanceRechargePackage(packages, "month-3500") != nil {
+		t.Fatal("disabled month card must not be available for order creation")
+	}
 }
 
 func TestGetBasePaymentType(t *testing.T) {
@@ -401,6 +422,20 @@ func newPaymentConfigServiceTestClient(t *testing.T) *dbent.Client {
 
 	drv := entsql.OpenDB(dialect.SQLite, db)
 	client := enttest.NewClient(t, enttest.WithOptions(dbent.Driver(drv)))
+	if _, err := db.Exec(`
+		CREATE TABLE IF NOT EXISTS paid_balance_credits (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			user_id INTEGER NOT NULL,
+			order_id INTEGER NOT NULL UNIQUE,
+			initial_amount REAL NOT NULL,
+			remaining_amount REAL NOT NULL,
+			credited_at TIMESTAMP NOT NULL,
+			created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+		)
+	`); err != nil {
+		t.Fatalf("create paid_balance_credits test table: %v", err)
+	}
 	t.Cleanup(func() { _ = client.Close() })
 	return client
 }

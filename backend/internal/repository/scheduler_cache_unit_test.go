@@ -368,6 +368,28 @@ func TestBuildSchedulerMetadataAccount_KeepsOpenAIWSFlags(t *testing.T) {
 	require.Nil(t, got.Extra["unused_large_field"])
 }
 
+func TestBuildSchedulerMetadataAccount_StoresCredentialReadinessWithoutToken(t *testing.T) {
+	account := service.Account{
+		ID:       43,
+		Platform: service.PlatformOpenAI,
+		Type:     service.AccountTypeOAuth,
+		Credentials: map[string]any{
+			"access_token": "secret-access-token",
+		},
+	}
+
+	got := buildSchedulerMetadataAccount(account)
+
+	require.NotNil(t, got.SchedulerHasAccessToken)
+	require.True(t, *got.SchedulerHasAccessToken)
+	require.Empty(t, got.GetCredential("access_token"))
+
+	delete(account.Credentials, "access_token")
+	got = buildSchedulerMetadataAccount(account)
+	require.NotNil(t, got.SchedulerHasAccessToken)
+	require.False(t, *got.SchedulerHasAccessToken)
+}
+
 func TestBuildSchedulerMetadataAccount_KeepsGrokMediaEligibility(t *testing.T) {
 	t.Run("explicit override", func(t *testing.T) {
 		account := service.Account{

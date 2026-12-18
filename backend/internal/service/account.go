@@ -76,8 +76,12 @@ type Account struct {
 	SessionWindowEnd    *time.Time
 	SessionWindowStatus string
 
-	ParentAccountID *int64 // non-nil → 影子账号（不持凭据，透传母账号凭据）
-	QuotaDimension  string // 用量维度："" / "global" / "spark"
+	// SchedulerHasAccessToken is populated only in compact scheduler snapshots.
+	// It allows readiness checks without storing the token in snapshot metadata.
+	SchedulerHasAccessToken *bool
+
+	ParentAccountID *int64 // non-nil -> shadow account, credentials inherited from parent.
+	QuotaDimension  string // usage dimension: "" / "global" / "spark"
 
 	Proxy         *Proxy
 	AccountGroups []AccountGroup
@@ -389,6 +393,29 @@ func (a *Account) IsOverloaded() bool {
 
 func (a *Account) IsOAuth() bool {
 	return a.Type == AccountTypeOAuth || a.Type == AccountTypeSetupToken
+}
+
+// HasOpenAIAccessTokenForScheduling checks full account credentials directly
+// and falls back to the non-sensitive readiness flag in scheduler snapshots.
+func (a *Account) HasOpenAIAccessTokenForScheduling() bool {
+	if a == nil || !a.IsOpenAI() || a.Type != AccountTypeOAuth {
+		return true
+	}
+	if strings.TrimSpace(a.GetOpenAIAccessToken()) != "" {
+		return true
+	}
+	if a.SchedulerHasAccessToken != nil {
+		return *a.SchedulerHasAccessToken
+	}
+	if strings.TrimSpace(a.GetOpenAIRefreshToken()) != "" {
+		return false
+	}
+	if _, explicitlySet := a.Credentials["access_token"]; explicitlySet {
+		return false
+	}
+	// Legacy scheduler test fixtures and old snapshots may not carry credential
+	// readiness metadata. Treat that state as unknown and rely on the DB recheck.
+	return true
 }
 
 // IsPrivacySet 检查账号的 privacy 是否已成功设置。

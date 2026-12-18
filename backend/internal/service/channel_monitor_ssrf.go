@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"net"
+	"os"
 	"strings"
 )
 
@@ -41,6 +42,13 @@ var monitorBlockedCIDRs = mustParseCIDRs([]string{
 var monitorDialer = &net.Dialer{
 	Timeout:   monitorDialTimeout,
 	KeepAlive: monitorDialKeepAlive,
+}
+
+// monitorAllowPrivateHosts gates private/loopback endpoints for self-hosted
+// deployments that intentionally monitor internal upstream containers.
+func monitorAllowPrivateHosts() bool {
+	v := strings.TrimSpace(os.Getenv("SECURITY_URL_ALLOWLIST_ALLOW_PRIVATE_HOSTS"))
+	return strings.EqualFold(v, "true") || v == "1" || strings.EqualFold(v, "yes")
 }
 
 // mustParseCIDRs 在包初始化时解析 CIDR 字符串，失败 panic。
@@ -89,6 +97,9 @@ func isPrivateOrLoopbackHost(ctx context.Context, hostname string) (bool, error)
 	if isBlockedHostname(hostname) {
 		return true, nil
 	}
+	if monitorAllowPrivateHosts() {
+		return false, nil
+	}
 	// IP 字面量直接判断。
 	if ip := net.ParseIP(hostname); ip != nil {
 		return isPrivateIP(ip), nil
@@ -116,15 +127,18 @@ func safeDialContext(ctx context.Context, network, address string) (net.Conn, er
 	if err != nil {
 		return nil, err
 	}
+	if isBlockedHostname(host) {
+		return nil, &net.AddrError{Err: "blocked by SSRF policy", Addr: address}
+	}
+	if monitorAllowPrivateHosts() {
+		return monitorDialer.DialContext(ctx, network, address)
+	}
 	// 字面量 IP 走快速路径。
 	if ip := net.ParseIP(host); ip != nil {
 		if isPrivateIP(ip) {
 			return nil, &net.AddrError{Err: "blocked by SSRF policy", Addr: address}
 		}
 		return monitorDialer.DialContext(ctx, network, address)
-	}
-	if isBlockedHostname(host) {
-		return nil, &net.AddrError{Err: "blocked by SSRF policy", Addr: address}
 	}
 	addrs, err := net.DefaultResolver.LookupIPAddr(ctx, host)
 	if err != nil {

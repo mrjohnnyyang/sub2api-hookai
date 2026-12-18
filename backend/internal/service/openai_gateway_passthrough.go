@@ -743,6 +743,15 @@ func (s *OpenAIGatewayService) buildUpstreamRequestOpenAIPassthrough(
 		return nil, normalizeErr
 	}
 
+	if account != nil && account.IsOpenAIApiKey() {
+		if baseURL := strings.TrimSpace(account.GetOpenAIBaseURL()); baseURL != "" && !isOfficialOpenAIModelsBaseURL(baseURL) &&
+			!shouldPreserveThirdPartyNoneReasoningEffort(account, gjson.GetBytes(body, "model").String()) {
+			if stripped, changed := stripOpenAIResponsesNoneReasoningEffort(body); changed {
+				logger.LegacyPrintf("service.openai_gateway", "[OpenAI] stripped reasoning effort \"none\" for third-party upstream passthrough (account: %s)", account.Name)
+				body = stripped
+			}
+		}
+	}
 	req, err := http.NewRequestWithContext(withOAuth429WireBody(ctx, body), http.MethodPost, targetURL, bytes.NewReader(body))
 	if err != nil {
 		return nil, err

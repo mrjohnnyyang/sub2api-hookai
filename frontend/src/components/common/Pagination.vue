@@ -122,7 +122,7 @@ import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import Select from './Select.vue'
-import { getConfiguredTablePageSizeOptions, normalizeTablePageSize } from '@/utils/tablePreferences'
+import { getConfiguredTablePageSizeOptions } from '@/utils/tablePreferences'
 import { setPersistedPageSize } from '@/composables/usePersistedPageSize'
 
 const { t } = useI18n()
@@ -161,11 +161,33 @@ const toItem = computed(() => {
   return to > props.total ? props.total : to
 })
 
+const normalizePageSizeOptions = (options: number[]): number[] => {
+  const normalized = Array.from(
+    new Set(
+      options
+        .map((option) => Number(option))
+        .filter((option) => Number.isInteger(option) && option > 0)
+    )
+  ).sort((a, b) => a - b)
+  return normalized.length > 0 ? normalized : [20]
+}
+
+const effectivePageSizeOptions = computed(() => normalizePageSizeOptions(props.pageSizeOptions))
+
+const normalizePageSizeForOptions = (value: number): number => {
+  const options = effectivePageSizeOptions.value
+  if (!Number.isInteger(value) || value <= 0) return options[0]
+  for (const option of options) {
+    if (option >= value) return option
+  }
+  return options[options.length - 1]
+}
+
 const pageSizeSelectOptions = computed(() => {
   const options = Array.from(
     new Set([
-      ...getConfiguredTablePageSizeOptions(),
-      normalizeTablePageSize(props.pageSize)
+      ...effectivePageSizeOptions.value,
+      normalizePageSizeForOptions(props.pageSize)
     ])
   ).sort((a, b) => a - b)
 
@@ -224,7 +246,7 @@ const goToPage = (newPage: number) => {
 
 const handlePageSizeChange = (value: string | number | boolean | null) => {
   if (value === null || typeof value === 'boolean') return
-  const newPageSize = normalizeTablePageSize(typeof value === 'string' ? parseInt(value, 10) : value)
+  const newPageSize = normalizePageSizeForOptions(typeof value === 'string' ? parseInt(value, 10) : value)
   setPersistedPageSize(newPageSize)
   emit('update:pageSize', newPageSize)
 }

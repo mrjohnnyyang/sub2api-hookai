@@ -174,6 +174,142 @@ func TestBuildPlatformSections_GroupsByPlatform(t *testing.T) {
 	require.Equal(t, "claude-sonnet-4-6", sections[0].SupportedModels[0].Name)
 }
 
+func TestBuildPublicAvailableChannels_WhitelistActiveChannels(t *testing.T) {
+	channels := []service.AvailableChannel{
+		{
+			ID:          1,
+			Name:        "active",
+			Description: "public channel",
+			Status:      service.StatusActive,
+			Groups: []service.AvailableGroupRef{
+				{ID: 10, Name: "public", Platform: "openai", RateMultiplier: 0.8},
+			},
+			SupportedModels: []service.SupportedModel{
+				{
+					Name:     "gpt-5.5",
+					Platform: "openai",
+					Pricing: &service.ChannelModelPricing{
+						BillingMode:     service.BillingModeToken,
+						InputPrice:      ptrFloat64(0.000005),
+						OutputPrice:     ptrFloat64(0.00003),
+						CacheReadPrice:  ptrFloat64(0.0000005),
+						CacheWritePrice: ptrFloat64(0.000006),
+					},
+				},
+				{Name: "legacy-model", Platform: "openai"},
+			},
+		},
+		{
+			ID:     2,
+			Name:   "disabled",
+			Status: service.StatusDisabled,
+			Groups: []service.AvailableGroupRef{
+				{ID: 20, Name: "hidden", Platform: "anthropic"},
+			},
+		},
+	}
+
+	out := buildPublicAvailableChannels(channels)
+	require.Len(t, out, 1)
+	require.Equal(t, "active", out[0].Name)
+	require.Len(t, out[0].Platforms, 1)
+	require.Equal(t, "openai", out[0].Platforms[0].Platform)
+	require.Equal(t, int64(10), out[0].Platforms[0].Groups[0].ID)
+	require.Len(t, out[0].Platforms[0].SupportedModels, 1)
+	model := out[0].Platforms[0].SupportedModels[0]
+	require.Equal(t, "gpt-5.5", model.Name)
+	require.NotNil(t, model.Pricing)
+	require.InDelta(t, 0.00000045, *model.Pricing.InputPrice, 1e-12)
+	require.InDelta(t, 0.0000027, *model.Pricing.OutputPrice, 1e-12)
+	require.InDelta(t, 0.000000045, *model.Pricing.CacheReadPrice, 1e-12)
+	require.InDelta(t, 0.00000054, *model.Pricing.CacheWritePrice, 1e-12)
+
+	raw, err := json.Marshal(out[0])
+	require.NoError(t, err)
+	var decoded map[string]any
+	require.NoError(t, json.Unmarshal(raw, &decoded))
+	for _, key := range []string{"id", "status", "billing_model_source", "restrict_models"} {
+		_, exists := decoded[key]
+		require.Falsef(t, exists, "public model hub DTO must not expose %q", key)
+	}
+}
+
+func TestPublicModelHub_DoesNotRequireAvailableChannelsSwitch(t *testing.T) {
+	// 公开模型广场是营销页入口，不能被登录后「可用渠道」开关挡成空数据；
+	// 对外暴露面由 active 渠道过滤和 DTO 白名单控制。
+	channels := []service.AvailableChannel{
+		{
+			Name:   "public",
+			Status: service.StatusActive,
+			Groups: []service.AvailableGroupRef{
+				{ID: 10, Name: "default", Platform: "openai", RateMultiplier: 1},
+			},
+			SupportedModels: []service.SupportedModel{
+				{Name: "gpt-5.5", Platform: "openai"},
+			},
+		},
+	}
+
+	out := buildPublicAvailableChannels(channels)
+	require.Len(t, out, 1)
+	require.Equal(t, "public", out[0].Name)
+	require.Len(t, out[0].Platforms, 1)
+	require.Equal(t, "gpt-5.5", out[0].Platforms[0].SupportedModels[0].Name)
+}
+
+func TestBuildPublicModelHubSections_MainstreamModelsFixedOrder(t *testing.T) {
+	sections := []userChannelPlatformSection{
+		{
+			Platform: "openai",
+			Groups: []userAvailableGroup{
+				{ID: 10, Name: "default", Platform: "openai", RateMultiplier: 1},
+			},
+			SupportedModels: []userSupportedModel{
+				{Name: "gpt-4o-mini", Platform: "openai"},
+				{Name: "gpt-5.4", Platform: "openai"},
+				{Name: "legacy-model", Platform: "openai"},
+				{Name: "codex-auto-review", Platform: "openai"},
+				{Name: "gpt-image-2", Platform: "openai"},
+				{Name: "gpt-4.1-mini", Platform: "openai"},
+				{Name: "gpt-5.5", Platform: "openai"},
+			},
+		},
+	}
+
+	out := buildPublicModelHubSections(sections)
+	require.Len(t, out, 1)
+	require.Equal(t, []string{
+		"gpt-5.5",
+		"gpt-5.4",
+		"gpt-image-2",
+		"codex-auto-review",
+		"gpt-4.1-mini",
+		"gpt-4o-mini",
+	}, modelNames(out[0].SupportedModels))
+}
+
+func TestScaleUserPricing_ClonesAndScalesIntervals(t *testing.T) {
+	original := &userSupportedModelPricing{
+		BillingMode: string(service.BillingModeToken),
+		InputPrice:  ptrFloat64(0.000005),
+		OutputPrice: ptrFloat64(0.00003),
+		Intervals: []userPricingIntervalDTO{
+			{
+				MinTokens:  0,
+				InputPrice: ptrFloat64(0.00001),
+			},
+		},
+	}
+
+	scaled := scaleUserPricing(original, 0.09)
+	require.NotSame(t, original, scaled)
+	require.InDelta(t, 0.00000045, *scaled.InputPrice, 1e-12)
+	require.InDelta(t, 0.0000027, *scaled.OutputPrice, 1e-12)
+	require.Len(t, scaled.Intervals, 1)
+	require.InDelta(t, 0.0000009, *scaled.Intervals[0].InputPrice, 1e-12)
+	require.InDelta(t, 0.000005, *original.InputPrice, 1e-12)
+}
+
 func TestBuildPlatformSections_CompositeGroupExpandsAcrossConfiguredModelPlatforms(t *testing.T) {
 	anthropicPrice := 3e-6
 	openAIPrice := 2.5e-6
@@ -270,4 +406,16 @@ func TestBuildPlatformSections_CompositeWithoutModelsKeepsEmptyCompositeSection(
 	require.Equal(t, service.PlatformComposite, sections[0].Platform)
 	require.Len(t, sections[0].Groups, 1)
 	require.Empty(t, sections[0].SupportedModels)
+}
+
+func ptrFloat64(v float64) *float64 {
+	return &v
+}
+
+func modelNames(models []userSupportedModel) []string {
+	out := make([]string, 0, len(models))
+	for _, model := range models {
+		out = append(out, model.Name)
+	}
+	return out
 }

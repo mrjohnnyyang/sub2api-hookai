@@ -14,9 +14,37 @@ export default {
     login: 'Login',
     getStarted: 'Get Started',
     goToDashboard: 'Go to Dashboard',
+    nav: {
+      features: 'Features',
+      pricing: 'Pricing',
+      models: 'Models',
+      docs: 'Docs',
+      keyInspect: 'Key Usage',
+      community: 'Community',
+      status: 'Status',
+      signup: 'Sign Up',
+      exchangeRate: 'Live FX'
+    },
     // User-focused value proposition
+    hero: {
+      badge: 'Unified AI API Gateway',
+      titleMain: 'One API',
+      titleHighlight: 'All AI Capabilities',
+      description: 'Connect OpenAI, Claude, Gemini, Codex and more through one gateway with centralized account, billing, subscription and team usage management.',
+      primaryAction: 'Get Started',
+      secondaryAction: 'View Models',
+      stats: {
+        models: 'Models',
+        providers: 'Providers',
+        protocols: 'Protocols',
+        saving: 'Cost Control'
+      }
+    },
     heroSubtitle: 'One Key, All AI Models',
     heroDescription: 'No need to manage multiple subscriptions. Access Claude, GPT, Gemini and more with a single API key',
+    partners: {
+      title: 'Integrated with leading AI platforms'
+    },
     tags: {
       subscriptionToApi: 'Subscription to API',
       stickySession: 'Session Persistence',
@@ -50,12 +78,45 @@ export default {
       subtitle: 'Three simple steps to stress-free AI access'
     },
     features: {
+      title: 'Built for Reliable AI API Operations',
+      description: 'From account routing and protocol compatibility to usage billing, Sub2API turns multi-platform AI access into one dependable entry point.',
       unifiedGateway: 'One-Click Access',
       unifiedGatewayDesc: 'Get a single API key to call all connected AI models. No separate applications needed.',
       multiAccount: 'Always Reliable',
       multiAccountDesc: 'Smart routing across multiple upstream accounts with automatic failover. Say goodbye to errors.',
       balanceQuota: 'Pay What You Use',
-      balanceQuotaDesc: 'Usage-based billing with quota limits. Full visibility into team consumption.'
+      balanceQuotaDesc: 'Usage-based billing with quota limits. Full visibility into team consumption.',
+      items: {
+        unified: {
+          title: 'Unified API Gateway',
+          desc: 'Use one Base URL and API key across multiple providers to reduce client configuration and maintenance.'
+        },
+        routing: {
+          title: 'Smart Account Routing',
+          desc: 'Select upstream accounts by model, group, quota and health to reduce rate-limit and outage impact.'
+        },
+        cost: {
+          title: 'Subscriptions and Billing',
+          desc: 'Manage balances, plans, subscriptions, quotas and usage for individuals, teams and paid users.'
+        },
+        monitoring: {
+          title: 'Observability and Controls',
+          desc: 'Track requests, cost, errors, account state and channel health from one operational surface.'
+        }
+      }
+    },
+    quickstartBlock: {
+      title: 'Developer Quickstart'
+    },
+    dev: {
+      titlePrefix: 'Connect Your',
+      titleHighlight: 'Existing AI Clients',
+      description: 'Compatible with OpenAI, Anthropic and Gemini-style protocols for common SDKs, CLIs and automation tools.',
+      points: {
+        protocols: 'Unified OpenAI / Anthropic / Gemini-compatible endpoints',
+        agents: 'Works with Codex, Claude Code, Gemini CLI and other developer tools',
+        streaming: 'Supports streaming, sticky sessions, model mapping and failover'
+      }
     },
     // Comparison section
     comparison: {
@@ -107,11 +168,108 @@ export default {
     cta: {
       title: 'Ready to Get Started?',
       description: 'Sign up now and get free trial credits to experience seamless AI access',
-      button: 'Sign Up Free'
+      button: 'Sign Up Free',
+      primaryButton: 'Sign Up Free',
+      secondaryButton: 'Read Docs'
+    },
+    advantage: {
+      title: 'More Flexible Than Separate Subscriptions',
+      description: 'Turn official subscriptions and multi-provider accounts into a manageable, billable and auditable API service.',
+      cards: {
+        openai: {
+          badge: 'OpenAI',
+          title: 'Unify the OpenAI Ecosystem',
+          desc: 'Centralize OpenAI and Codex account access and model management.',
+          points: {
+            p1: 'Compatible with OpenAI Chat, Responses and related APIs',
+            p2: 'Supports model mapping and aliases',
+            p3: 'Control model allowlists by group',
+            p4: 'Keep request logs and cost analytics in one place'
+          }
+        },
+        claude: {
+          badge: 'Claude',
+          title: 'Claude Subscription to API',
+          desc: 'Expose Claude account capacity through the unified gateway.',
+          points: {
+            p1: 'Supports Claude-compatible calls',
+            p2: 'Rotates across accounts with failover',
+            p3: 'Fits Claude Code and similar tools',
+            p4: 'Centralized account health visibility'
+          }
+        },
+        gemini: {
+          badge: 'Gemini',
+          title: 'Gemini and More Providers',
+          desc: 'Keep one integration path for additional AI platforms.',
+          points: {
+            p1: 'Supports Gemini-compatible protocols',
+            p2: 'Unified keys and group permissions',
+            p3: 'Shared balance, subscription and quota management',
+            p4: 'Ready to extend to more upstream providers'
+          }
+        }
+      }
+    },
+    community: {
+      title: 'Operate an AI API Service Continuously',
+      description: 'Use announcements, docs and support flows to keep users informed about service status and usage.',
+      items: {
+        announcements: {
+          title: 'Announcements',
+          desc: 'Publish maintenance, model changes and service notes.'
+        },
+        support: {
+          title: 'User Support',
+          desc: 'Help users configure keys, switch models and troubleshoot issues.'
+        },
+        exchange: {
+          title: 'Team Collaboration',
+          desc: 'Share model access across teams while retaining permissions and usage controls.'
+        }
+      }
     },
     footer: {
+      description: 'A unified AI API gateway for reliable model access and usage management.',
       allRightsReserved: 'All rights reserved.'
     }
+  },
+
+  modelHub: {
+    eyebrow: 'Model Hub',
+    title: 'Available Models',
+    totalCount: '{count} models',
+    description: 'Browse available models, capabilities and current group pricing.',
+    searchPlaceholder: 'Search models...',
+    viewList: 'List',
+    viewGrid: 'Grid',
+    filterAll: 'All',
+    filterProvider: 'Provider',
+    filterCapability: 'Capability',
+    filterGroup: 'Group',
+    noModels: 'No models found',
+    colModel: 'Model',
+    colCapability: 'Capability',
+    colGroups: 'Groups',
+    input: 'Input',
+    output: 'Output',
+    context: 'Context',
+    groupsUnit: 'groups',
+    basePrice: 'Base price',
+    cacheRead: 'Cache read',
+    cacheWrite: 'Cache write',
+    perRequest: 'Per request',
+    groupPrices: 'Group prices',
+    lowest: 'Lowest',
+    discount: '{percent}% off',
+    exclusiveGroup: 'Exclusive',
+    publicGroup: 'Public',
+    copyModel: 'Copy model',
+    copySuccess: 'Model copied',
+    copyFailed: 'Failed to copy model',
+    loadFailed: 'Failed to load models',
+    capabilities: {},
+    features: {}
   },
 
   // Key Usage Query Page

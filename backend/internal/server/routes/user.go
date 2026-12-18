@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/Wei-Shaw/sub2api/internal/handler"
+	adminhandler "github.com/Wei-Shaw/sub2api/internal/handler/admin"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 
@@ -19,6 +20,25 @@ func RegisterUserRoutes(
 	settingService *service.SettingService,
 	panelRateLimiter *middleware.PanelRateLimiter,
 ) {
+	// HookAI 公开模型广场：只读白名单数据，无需 JWT
+	publicChannels := v1.Group("/channels/public")
+	{
+		publicChannels.GET("/model-hub", h.AvailableChannel.PublicModelHub)
+	}
+
+	// HookAI 实景测智画廊签名隔离渲染端点（与 ranxi 原生 /pelican-showcase 并存零冲突）
+	hookaiPelicanRender := adminhandler.NewPelicanShowcaseHandler("")
+	v1.GET("/hookai-pelican-showcase-render/:id", hookaiPelicanRender.RenderHTML)
+
+	// HookAI 状态监控公开端点收口为管理员专用
+	publicMonitors := v1.Group("/channel-monitors/public")
+	publicMonitors.Use(gin.HandlerFunc(jwtAuth))
+	publicMonitors.Use(middleware.AdminOnly())
+	{
+		publicMonitors.GET("", h.ChannelMonitor.PublicList)
+		publicMonitors.GET("/:id/status", h.ChannelMonitor.PublicGetStatus)
+	}
+
 	authenticated := v1.Group("")
 	authenticated.Use(gin.HandlerFunc(jwtAuth))
 	authenticated.Use(middleware.BackendModeUserGuard(settingService))
@@ -227,8 +247,17 @@ func RegisterUserRoutes(
 			showcase.GET("/items/:id", h.PelicanShowcase.GetItem)
 		}
 
-		// V2 passive views require feature on + mode=v2.
+		// HookAI 实景测智画廊（登录用户脱敏只读视图；与 ranxi 原生 /pelican-showcase 并存）
+		hookaiPelican := authenticated.Group("/hookai-pelican-showcase")
+		{
+			hookaiPelicanHandler := adminhandler.NewPelicanShowcaseHandler("")
+			hookaiPelican.GET("", hookaiPelicanHandler.ListForUser)
+			hookaiPelican.GET("/:id/html", hookaiPelicanHandler.GetHTML)
+		}
+
+		// V2 passive views require feature on + mode=v2 (admin-only per HookAI policy).
 		monitorV2 := authenticated.Group("/channel-monitor-v2")
+		monitorV2.Use(middleware.AdminOnly())
 		monitorV2.Use(panelRateLimiter.Heavy())
 		monitorV2.Use(channelMonitorModeV2Guard(settingService))
 		{
@@ -242,6 +271,7 @@ func RegisterUserRoutes(
 
 		// V3 component status page requires feature on + mode=v3.
 		monitorV3 := authenticated.Group("/channel-monitor-v3")
+		monitorV3.Use(middleware.AdminOnly())
 		monitorV3.Use(panelRateLimiter.Heavy())
 		monitorV3.Use(channelMonitorModeV3Guard(settingService))
 		{

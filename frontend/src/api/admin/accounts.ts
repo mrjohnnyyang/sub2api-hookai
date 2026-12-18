@@ -61,10 +61,13 @@ export async function list(
   filters?: {
     platform?: string
     type?: string
+    plan_type?: string
     status?: string
     group?: string
     search?: string
     privacy_mode?: string
+    usage_window?: string
+    iq_status?: string
     lite?: string
     include_scheduler_score?: string
     sort_by?: string
@@ -82,6 +85,39 @@ export async function list(
     },
     signal: options?.signal
   })
+  return data
+}
+
+export interface AccountIQSummary {
+  total: number
+  normal: number
+  degraded: number
+  error: number
+  unchecked: number
+}
+
+export async function getIQSummary(
+  filters?: {
+    platform?: string
+    type?: string
+    plan_type?: string
+    status?: string
+    group?: string
+    search?: string
+    privacy_mode?: string
+    usage_window?: string
+  },
+  options?: { signal?: AbortSignal }
+): Promise<AccountIQSummary> {
+  const { data } = await apiClient.get<AccountIQSummary>('/admin/accounts/iq-summary', {
+    params: { ...filters },
+    signal: options?.signal
+  })
+  return data
+}
+
+export async function deleteErrorAccounts(): Promise<BatchOperationResult> {
+  const { data } = await apiClient.post<BatchOperationResult>('/admin/accounts/delete-error')
   return data
 }
 
@@ -136,10 +172,13 @@ export async function listWithEtag(
   filters?: {
     platform?: string
     type?: string
+    plan_type?: string
     status?: string
     group?: string
     search?: string
     privacy_mode?: string
+    usage_window?: string
+    iq_status?: string
     lite?: string
     include_scheduler_score?: string
     sort_by?: string
@@ -771,6 +810,8 @@ export async function exportData(options?: {
     status?: string
     group?: string
     privacy_mode?: string
+    usage_window?: string
+    plan_type?: string
     search?: string
     sort_by?: string
     sort_order?: 'asc' | 'desc'
@@ -781,12 +822,14 @@ export async function exportData(options?: {
   if (options?.ids && options.ids.length > 0) {
     params.ids = options.ids.join(',')
   } else if (options?.filters) {
-    const { platform, type, status, group, privacy_mode, search, sort_by, sort_order } = options.filters
+    const { platform, type, status, group, privacy_mode, usage_window, plan_type, search, sort_by, sort_order } = options.filters
     if (platform) params.platform = platform
     if (type) params.type = type
     if (status) params.status = status
     if (group) params.group = group
     if (privacy_mode) params.privacy_mode = privacy_mode
+    if (usage_window) params.usage_window = usage_window
+    if (plan_type) params.plan_type = plan_type
     if (search) params.search = search
     if (sort_by) params.sort_by = sort_by
     if (sort_order) params.sort_order = sort_order
@@ -802,12 +845,20 @@ export async function importData(payload: {
   data: AdminDataPayload
   group_ids?: number[]
   skip_default_group_bind?: boolean
+  target_group_id?: number
+  target_group_name?: string
+  target_group_names?: string[]
+  target_platform?: string
 }): Promise<AdminDataImportResult> {
   const { data } = await apiClient.post<AdminDataImportResult>('/admin/accounts/data', {
     data: payload.data,
     group_ids: payload.group_ids,
-    skip_default_group_bind: payload.skip_default_group_bind
-  })
+    skip_default_group_bind: payload.skip_default_group_bind,
+    target_group_id: payload.target_group_id,
+    target_group_name: payload.target_group_name,
+    target_group_names: payload.target_group_names,
+    target_platform: payload.target_platform
+  }, { timeout: 300000 })
   return data
 }
 
@@ -1328,6 +1379,8 @@ export const accountsAPI = {
   getAntigravityDefaultModelMapping,
   batchDelete,
   batchClearError,
+  deleteErrorAccounts,
+  getIQSummary,
   batchRefresh,
   setPrivacy,
   revertProxyFallback,

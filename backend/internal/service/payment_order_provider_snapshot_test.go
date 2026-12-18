@@ -116,6 +116,7 @@ func TestCreateOrderInTx_WritesProviderSnapshot(t *testing.T) {
 			Username: user.Username,
 		},
 		nil,
+		nil,
 		&PaymentConfig{
 			MaxPendingOrders: 3,
 			OrderTimeoutMin:  30,
@@ -146,6 +147,56 @@ func TestCreateOrderInTx_WritesProviderSnapshot(t *testing.T) {
 	require.NotContains(t, order.ProviderSnapshot, "secretKey")
 	require.NotContains(t, order.ProviderSnapshot, "supported_types")
 	require.NotContains(t, order.ProviderSnapshot, "instance_name")
+}
+
+func TestCreateOrderInTx_WritesRechargePackageSnapshot(t *testing.T) {
+	ctx := context.Background()
+	client := newPaymentConfigServiceTestClient(t)
+
+	user, err := client.User.Create().
+		SetEmail("time-card@example.com").
+		SetPasswordHash("hash").
+		SetUsername("time-card-user").
+		Save(ctx)
+	require.NoError(t, err)
+
+	svc := &PaymentService{entClient: client}
+	order, err := svc.createOrderInTx(
+		ctx,
+		CreateOrderRequest{
+			UserID:      user.ID,
+			PaymentType: payment.TypeAlipay,
+			OrderType:   payment.OrderTypeBalance,
+			ClientIP:    "127.0.0.1",
+		},
+		&User{ID: user.ID, Email: user.Email, Username: user.Username},
+		nil,
+		&BalanceRechargePackage{
+			ID:                   "day-100",
+			Name:                 "日卡",
+			ProductName:          "芋圆 AI 日卡",
+			CreditAmount:         100,
+			ValidityHours:        24,
+			ValidityBusinessDays: 0,
+			ValidityMonths:       0,
+		},
+		&PaymentConfig{MaxPendingOrders: 3, OrderTimeoutMin: 30},
+		100,
+		20,
+		0,
+		20,
+		0,
+		nil,
+	)
+	require.NoError(t, err)
+	require.NotNil(t, order.ProviderSnapshot)
+	rawPkg, ok := order.ProviderSnapshot["recharge_package"].(map[string]any)
+	require.True(t, ok)
+	require.Equal(t, "day-100", rawPkg["id"])
+	require.Equal(t, "日卡", rawPkg["name"])
+	require.Equal(t, float64(100), rawPkg["credit_amount"])
+	require.Equal(t, float64(24), rawPkg["validity_hours"])
+	require.Equal(t, float64(0), rawPkg["validity_business_days"])
 }
 
 func TestBuildPaymentOrderProviderSnapshot_UsesWxpayJSAPIAppIDForOpenIDOrders(t *testing.T) {

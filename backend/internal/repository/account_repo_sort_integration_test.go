@@ -30,11 +30,52 @@ func (s *AccountRepoSuite) TestListWithFilters_SortByPriorityDesc() {
 		PageSize:  10,
 		SortBy:    "priority",
 		SortOrder: "desc",
-	}, "", "", "", "", 0, "")
+	}, "", "", "", "", 0, "", "", "")
 	s.Require().NoError(err)
 	s.Require().Len(accounts, 2)
 	s.Require().Equal("high-priority", accounts[0].Name)
 	s.Require().Equal("low-priority", accounts[1].Name)
+}
+
+func (s *AccountRepoSuite) TestListWithFilters_SortByCodex7dUsedPercentDesc() {
+	mustCreateAccount(s.T(), s.client, &service.Account{
+		Name:  "low-usage",
+		Extra: map[string]any{"codex_7d_used_percent": 12.5},
+	})
+	mustCreateAccount(s.T(), s.client, &service.Account{
+		Name:  "high-usage",
+		Extra: map[string]any{"codex_7d_used_percent": 100.0},
+	})
+
+	accounts, _, err := s.repo.ListWithFilters(s.ctx, pagination.PaginationParams{
+		Page:      1,
+		PageSize:  10,
+		SortBy:    "codex_7d_used_percent",
+		SortOrder: "desc",
+	}, "", "", "", "", 0, "", "", "")
+	s.Require().NoError(err)
+	s.Require().Len(accounts, 2)
+	s.Require().Equal("high-usage", accounts[0].Name)
+	s.Require().Equal("low-usage", accounts[1].Name)
+}
+
+func (s *AccountRepoSuite) TestListWithFilters_FilterUsageWindowAnyFull() {
+	mustCreateAccount(s.T(), s.client, &service.Account{
+		Name:  "available",
+		Extra: map[string]any{"codex_5h_used_percent": 5.0, "codex_7d_used_percent": 80.0},
+	})
+	mustCreateAccount(s.T(), s.client, &service.Account{
+		Name:  "full-7d",
+		Extra: map[string]any{"codex_5h_used_percent": 10.0, "codex_7d_used_percent": 100.0},
+	})
+
+	accounts, _, err := s.repo.ListWithFilters(s.ctx, pagination.PaginationParams{
+		Page:     1,
+		PageSize: 10,
+	}, "", "", "", "", 0, "", "any_full", "")
+	s.Require().NoError(err)
+	s.Require().Len(accounts, 1)
+	s.Require().Equal("full-7d", accounts[0].Name)
 }
 
 func (s *AccountRepoSuite) TestListWithFilters_SortByUpstreamBillingRateWithMissingLast() {
@@ -62,7 +103,7 @@ func (s *AccountRepoSuite) TestListWithFilters_SortByUpstreamBillingRateWithMiss
 	} {
 		accounts, _, err := s.repo.ListWithFilters(s.ctx, pagination.PaginationParams{
 			Page: 1, PageSize: 10, SortBy: "upstream_billing_rate", SortOrder: tc.order,
-		}, "", "", "", "", 0, "")
+		}, "", "", "", "", 0, "", "", "")
 		s.Require().NoError(err)
 		s.Require().Len(accounts, 4)
 		for i, name := range tc.want {
@@ -130,7 +171,7 @@ func (s *AccountRepoSuite) TestListWithFilters_SortByCurrentUpstreamBillingRateD
 	} {
 		accounts, _, err := s.repo.ListWithFilters(s.ctx, pagination.PaginationParams{
 			Page: 1, PageSize: 10, SortBy: "upstream_billing_rate", SortOrder: tc.order,
-		}, "", "", "", "", 0, "")
+		}, "", "", "", "", 0, "", "", "")
 		s.Require().NoError(err)
 		s.Require().Len(accounts, 2)
 		for i, name := range tc.want {

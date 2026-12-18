@@ -391,6 +391,16 @@ func (s *adminServiceImpl) DuplicateAccount(ctx context.Context, id int64, actor
 	return duplicate, nil
 }
 
+// defaultAccountConcurrency applies a sane floor for newly created accounts so a
+// missing/zero value no longer means "unlimited".
+func defaultAccountConcurrency(concurrency int) int {
+	const minDefaultAccountConcurrency = 20
+	if concurrency <= 0 {
+		return minDefaultAccountConcurrency
+	}
+	return concurrency
+}
+
 func normalizeAccountConcurrency(platform, accountType string, concurrency int) int {
 	if platform == PlatformGrok && accountType == AccountTypeOAuth {
 		if concurrency <= 0 {
@@ -557,7 +567,19 @@ func buildAccountForCreate(input *CreateAccountInput, accountExtra map[string]an
 	delete(accountExtra, OllamaCloudUsageSnapshotExtraKey)
 	delete(accountExtra, OpenCodeGoUsageAutoRefreshExtraKey)
 	delete(accountExtra, OpenCodeGoUsageSnapshotExtraKey)
+	if input.Platform == PlatformOpenAI && input.Type == AccountTypeOAuth {
+		if accountExtra == nil {
+			accountExtra = make(map[string]any)
+		}
+		if _, exists := accountExtra["codex_request_compression"]; !exists {
+			accountExtra["codex_request_compression"] = true
+		}
+		if _, exists := accountExtra[codexFingerprintModeExtraKey]; !exists {
+			accountExtra[codexFingerprintModeExtraKey] = string(codexFingerprintSession)
+		}
+	}
 	accountExtra = prepareCodexFingerprintExtraForCreate(input.Platform, input.Type, accountExtra)
+	priority := normalizeOpenAIAccountPriority(input.Platform, input.Type, input.Credentials, input.Priority)
 	account := &Account{
 		InitialProxyIDs:          input.InitialProxyIDs,
 		InitialAPIKeyDisposition: input.InitialAPIKeyDisposition,
@@ -570,8 +592,8 @@ func buildAccountForCreate(input *CreateAccountInput, accountExtra map[string]an
 		Credentials:              input.Credentials,
 		Extra:                    accountExtra,
 		ProxyID:                  input.ProxyID,
-		Concurrency:              normalizeAccountConcurrency(input.Platform, input.Type, input.Concurrency),
-		Priority:                 input.Priority,
+		Concurrency:              normalizeAccountConcurrency(input.Platform, input.Type, defaultAccountConcurrency(input.Concurrency)),
+		Priority:                 priority,
 		Status:                   StatusActive,
 		Schedulable:              (input.initialAutoSchedule == nil || *input.initialAutoSchedule) && input.InitialAdmissionPlan == nil && input.Type != AccountTypeGateway,
 	}

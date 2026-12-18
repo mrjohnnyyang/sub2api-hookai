@@ -49,6 +49,8 @@ export interface PaymentRecoverySnapshot {
   orderType: OrderType | ''
   paymentMode: string
   resumeToken: string
+  packageId?: string
+  discountRate?: number
   alipayMobilePrecreateDeepLink?: boolean
   createdAt: number
 }
@@ -83,6 +85,7 @@ export interface BuildCreateOrderPayloadInput {
   paymentSubtype?: string
   orderType: OrderType
   planId?: number
+  packageId?: string
   renewalMode?: SubscriptionRenewalMode
   origin?: string
   isMobile: boolean
@@ -142,6 +145,9 @@ export function buildCreateOrderPayload(input: BuildCreateOrderPayloadInput): Cr
   if (input.planId) {
     payload.plan_id = input.planId
   }
+  if (input.packageId) {
+    payload.package_id = input.packageId
+  }
   if (visibleMethod === 'stripe' && input.paymentSubtype) {
     payload.payment_subtype = input.paymentSubtype
   }
@@ -177,6 +183,8 @@ export function decidePaymentLaunch(
     orderType: context.orderType,
     paymentMode: (result.payment_mode || '').trim(),
     resumeToken: result.resume_token || '',
+    packageId: result.package_id || '',
+    discountRate: result.discount_rate || 0,
     alipayMobilePrecreateDeepLink: result.alipay_mobile_precreate_deep_link === true,
   }, context.now)
 
@@ -336,6 +344,8 @@ export function readPaymentRecoverySnapshot(
       orderType: parsed.orderType === 'subscription' ? 'subscription' : 'balance',
       paymentMode: parsed.paymentMode,
       resumeToken: parsed.resumeToken,
+      packageId: typeof parsed.packageId === 'string' ? parsed.packageId : '',
+      discountRate: typeof parsed.discountRate === 'number' ? parsed.discountRate : 0,
       alipayMobilePrecreateDeepLink: parsed.alipayMobilePrecreateDeepLink === true,
       createdAt: parsed.createdAt,
     }

@@ -9,6 +9,12 @@ const (
 	ModelSourceMapping   = "mapping"
 )
 
+const (
+	EndpointStatsModeAll     = "all"
+	EndpointStatsModeInbound = "inbound"
+	EndpointStatsModeNone    = "none"
+)
+
 func IsValidModelSource(source string) bool {
 	switch source {
 	case ModelSourceRequested, ModelSourceUpstream, ModelSourceMapping:
@@ -292,6 +298,8 @@ type UsageLogFilters struct {
 	EndTime               *time.Time
 	// ExactTotal requests exact COUNT(*) for pagination. Default false for fast large-table paging.
 	ExactTotal bool
+	// EndpointStatsMode controls endpoint breakdown work for stats queries. Empty preserves all.
+	EndpointStatsMode string
 }
 
 // UsageStats represents usage statistics

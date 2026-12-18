@@ -188,6 +188,9 @@ type SystemSettings struct {
 
 	DefaultConcurrency           int                          `json:"default_concurrency"`
 	DefaultBalance               float64                      `json:"default_balance"`
+	SignupBonusEnabled           bool                         `json:"signup_bonus_enabled"`
+	SignupBonusAmount            float64                      `json:"signup_bonus_amount"`
+	SignupBonusValidityDays      int                          `json:"signup_bonus_validity_days"`
 	AffiliateRebateRate          float64                      `json:"affiliate_rebate_rate"`
 	AffiliateRebateFreezeHours   int                          `json:"affiliate_rebate_freeze_hours"`
 	AffiliateRebateDurationDays  int                          `json:"affiliate_rebate_duration_days"`

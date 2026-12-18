@@ -44,6 +44,7 @@ var (
 		"EMAIL_DOMAIN_REGISTRATION_LIMIT",
 		"this email domain cannot register another account; use a mainstream email or contact support to add the enterprise domain",
 	)
+	ErrSignupRiskReview        = infraerrors.Forbidden("SIGNUP_RISK_REVIEW", "registration requires manual review")
 	ErrRegDisabled             = infraerrors.Forbidden("REGISTRATION_DISABLED", "registration is currently disabled")
 	ErrServiceUnavailable      = infraerrors.ServiceUnavailable("SERVICE_UNAVAILABLE", "service temporarily unavailable")
 	ErrInvitationCodeRequired  = infraerrors.BadRequest("INVITATION_CODE_REQUIRED", "invitation code is required")
@@ -174,6 +175,21 @@ func (s *AuthService) Register(ctx context.Context, email, password string) (str
 
 // RegisterWithVerification 用户注册（支持邮件验证、优惠码、邀请码和邀请返利码），返回token和用户。
 func (s *AuthService) RegisterWithVerification(ctx context.Context, email, password, verifyCode, promoCode, invitationCode, affiliateCode string) (string, *User, error) {
+	return s.RegisterWithUsernameVerificationAndRisk(ctx, "", email, password, verifyCode, promoCode, invitationCode, affiliateCode, SignupRiskContext{})
+}
+
+type SignupRiskContext struct {
+	ClientIP          string
+	DeviceFingerprint string
+}
+
+// RegisterWithVerificationAndRisk 用户注册（支持邮件验证、优惠码、邀请码、邀请返利码和注册送额度风控）。
+func (s *AuthService) RegisterWithVerificationAndRisk(ctx context.Context, email, password, verifyCode, promoCode, invitationCode, affiliateCode string, riskCtx SignupRiskContext) (string, *User, error) {
+	return s.RegisterWithUsernameVerificationAndRisk(ctx, "", email, password, verifyCode, promoCode, invitationCode, affiliateCode, riskCtx)
+}
+
+// RegisterWithUsernameVerificationAndRisk 用户注册（支持昵称、邮件验证、优惠码、邀请码、邀请返利码和注册送额度风控）。
+func (s *AuthService) RegisterWithUsernameVerificationAndRisk(ctx context.Context, username, email, password, verifyCode, promoCode, invitationCode, affiliateCode string, riskCtx SignupRiskContext) (string, *User, error) {
 	// 检查是否开放注册（默认关闭：settingService 未配置时不允许注册）
 	if s.settingService == nil || !s.settingService.IsRegistrationEnabled(ctx) {
 		return "", nil, ErrRegDisabled
@@ -250,8 +266,14 @@ func (s *AuthService) RegisterWithVerification(ctx context.Context, email, passw
 		defaultRPMLimit = s.settingService.GetDefaultUserRPMLimit(ctx)
 	}
 
+	username = strings.TrimSpace(username)
+	if len([]rune(username)) > 100 {
+		username = string([]rune(username)[:100])
+	}
+
 	// 创建用户
 	user := &User{
+		Username:     username,
 		Email:        email,
 		PasswordHash: hashedPassword,
 		Role:         RoleUser,
@@ -279,7 +301,12 @@ func (s *AuthService) RegisterWithVerification(ctx context.Context, email, passw
 			return "", nil, ErrServiceUnavailable
 		}
 	}
-	s.postAuthUserBootstrap(ctx, user, "email", true)
+	signupRiskBlocked := s.postAuthUserBootstrap(ctx, user, "email", true, riskCtx)
+	if signupRiskBlocked {
+		return "", nil, ErrSignupRiskReview.WithMetadata(map[string]string{
+			"status": "pending_review",
+		})
+	}
 	s.assignSubscriptions(ctx, user.ID, grantPlan.Subscriptions, "auto assigned by signup defaults")
 	// snapshot user × platform quota（fail-open）
 	_ = s.snapshotPlatformQuotaDefaults(ctx, user.ID, &grantPlan)
@@ -309,6 +336,8 @@ func (s *AuthService) RegisterWithVerification(ctx context.Context, email, passw
 			}
 		}
 	}
+
+	s.hydrateUserWallet(ctx, user)
 
 	// 生成token
 	token, err := s.GenerateToken(ctx, user)
@@ -580,6 +609,8 @@ func (s *AuthService) Login(ctx context.Context, email, password string) (string
 		return "", nil, ErrUserNotActive
 	}
 
+	s.hydrateUserWallet(ctx, user)
+
 	// 生成JWT token
 	token, err := s.GenerateToken(ctx, user)
 	if err != nil {
@@ -667,7 +698,7 @@ func (s *AuthService) LoginOrRegisterOAuth(ctx context.Context, email, username 
 				}
 			} else {
 				user = newUser
-				s.postAuthUserBootstrap(ctx, user, signupSource, false)
+				s.postAuthUserBootstrap(ctx, user, signupSource, false, SignupRiskContext{})
 				s.assignSubscriptions(ctx, user.ID, grantPlan.Subscriptions, "auto assigned by signup defaults")
 				// snapshot user × platform quota（fail-open）
 				_ = s.snapshotPlatformQuotaDefaults(ctx, user.ID, &grantPlan)
@@ -839,7 +870,7 @@ func (s *AuthService) loginOrRegisterOAuthWithTokenPair(ctx context.Context, ema
 					}
 					user = newUser
 					created = true
-					s.postAuthUserBootstrap(ctx, user, signupSource, false)
+					s.postAuthUserBootstrap(ctx, user, signupSource, false, SignupRiskContext{})
 					s.assignSubscriptions(ctx, user.ID, grantPlan.Subscriptions, "auto assigned by signup defaults")
 					// snapshot user × platform quota（fail-open）
 					_ = s.snapshotPlatformQuotaDefaults(ctx, user.ID, &grantPlan)
@@ -863,7 +894,7 @@ func (s *AuthService) loginOrRegisterOAuthWithTokenPair(ctx context.Context, ema
 				} else {
 					user = newUser
 					created = true
-					s.postAuthUserBootstrap(ctx, user, signupSource, false)
+					s.postAuthUserBootstrap(ctx, user, signupSource, false, SignupRiskContext{})
 					s.assignSubscriptions(ctx, user.ID, grantPlan.Subscriptions, "auto assigned by signup defaults")
 					// snapshot user × platform quota（fail-open）
 					_ = s.snapshotPlatformQuotaDefaults(ctx, user.ID, &grantPlan)
@@ -1030,21 +1061,208 @@ func (s *AuthService) bindOAuthAffiliate(ctx context.Context, userID int64, affi
 	}
 }
 
-func (s *AuthService) postAuthUserBootstrap(ctx context.Context, user *User, signupSource string, touchLogin bool) {
+func (s *AuthService) postAuthUserBootstrap(ctx context.Context, user *User, signupSource string, touchLogin bool, riskCtx SignupRiskContext) bool {
 	if user == nil || user.ID <= 0 {
-		return
+		return false
 	}
 
 	if strings.TrimSpace(signupSource) == "" {
 		signupSource = "email"
 	}
 	s.updateUserSignupSource(ctx, user.ID, signupSource)
+	signupRiskBlocked := s.grantSignupBonus(ctx, user, signupSource, riskCtx)
 
 	if touchLogin {
 		s.touchUserLogin(ctx, user.ID)
 	}
-	if err := s.lottery.RegisterInvitedUser(ctx, user.ID); err != nil {
-		logger.LegacyPrintf("service.auth", "[Auth] Lottery invitation binding pending: user_id=%d err=%v", user.ID, err)
+	return signupRiskBlocked
+}
+
+func (s *AuthService) grantSignupBonus(ctx context.Context, user *User, signupSource string, riskCtx SignupRiskContext) bool {
+	if s == nil || user == nil || user.ID <= 0 || s.settingService == nil {
+		return false
+	}
+	if !s.settingService.IsSignupBonusEnabled(ctx) {
+		return false
+	}
+	amount := s.settingService.GetSignupBonusAmount(ctx)
+	validityDays := s.settingService.GetSignupBonusValidityDays(ctx)
+	if amount <= 0 || validityDays <= 0 {
+		return false
+	}
+	risk := s.evaluateSignupBonusRisk(ctx, user, signupSource, riskCtx)
+	if risk.BlockBonus {
+		s.recordSignupRiskDecision(ctx, user, signupSource, riskCtx, risk, false)
+		s.markSignupRiskUserForReview(ctx, user, risk.Reasons)
+		s.hydrateUserWallet(ctx, user)
+		return true
+	}
+
+	repo, ok := s.userRepo.(signupBonusGrantRepository)
+	if !ok {
+		return false
+	}
+
+	granted, err := repo.GrantSignupBonus(ctx, SignupBonusGrantInput{
+		UserID:       user.ID,
+		Amount:       amount,
+		ValidityDays: validityDays,
+	})
+	if err != nil {
+		logger.LegacyPrintf("service.auth", "[Auth] Failed to grant signup bonus: user_id=%d amount=%f days=%d err=%v", user.ID, amount, validityDays, err)
+		return false
+	}
+	if granted {
+		logger.LegacyPrintf("service.auth", "[Auth] Granted signup bonus: user_id=%d amount=%f days=%d", user.ID, amount, validityDays)
+	}
+	s.recordSignupRiskDecision(ctx, user, signupSource, riskCtx, risk, granted)
+	s.hydrateUserWallet(ctx, user)
+	return false
+}
+
+type signupBonusRiskDecision struct {
+	BlockBonus bool
+	Reasons    []string
+}
+
+func (s *AuthService) evaluateSignupBonusRisk(ctx context.Context, user *User, signupSource string, riskCtx SignupRiskContext) signupBonusRiskDecision {
+	if s == nil || user == nil || s.settingService == nil || !s.settingService.IsSignupRiskControlEnabled(ctx) {
+		return signupBonusRiskDecision{}
+	}
+
+	domain := signupRiskEmailDomain(user.Email)
+	reasons := make([]string, 0, 4)
+	if signupRiskDomainInList(domain, s.settingService.GetSignupRiskEmailDomainBlacklist(ctx)) {
+		reasons = append(reasons, "blocked_email_domain")
+	}
+
+	riskRepo, ok := s.userRepo.(signupRiskRepository)
+	if ok {
+		clientIP := normalizeSignupRiskToken(riskCtx.ClientIP)
+		if clientIP != "" && s.settingService.IsSignupRiskRepeatedIPBlocked(ctx) {
+			if exists, err := riskRepo.HasSignupBonusByClientIP(ctx, clientIP); err != nil {
+				logger.LegacyPrintf("service.auth", "[Auth] Failed to check signup risk IP: user_id=%d ip=%s err=%v", user.ID, clientIP, err)
+			} else if exists {
+				reasons = append(reasons, "repeated_client_ip")
+			}
+		}
+
+		device := normalizeSignupDeviceFingerprint(riskCtx.DeviceFingerprint)
+		if device != "" && s.settingService.IsSignupRiskRepeatedDeviceBlocked(ctx) {
+			if exists, err := riskRepo.HasSignupBonusByDeviceFingerprint(ctx, device); err != nil {
+				logger.LegacyPrintf("service.auth", "[Auth] Failed to check signup risk device: user_id=%d err=%v", user.ID, err)
+			} else if exists {
+				reasons = append(reasons, "repeated_device")
+			}
+		}
+
+		if domain != "" &&
+			s.settingService.IsSignupRiskRepeatedDomainBlocked(ctx) &&
+			!signupRiskDomainInList(domain, s.settingService.GetSignupRiskEmailDomainOnceAllowlist(ctx)) {
+			if exists, err := riskRepo.HasSignupBonusByEmailDomain(ctx, domain); err != nil {
+				logger.LegacyPrintf("service.auth", "[Auth] Failed to check signup risk domain: user_id=%d domain=%s err=%v", user.ID, domain, err)
+			} else if exists {
+				reasons = append(reasons, "repeated_email_domain")
+			}
+		}
+	}
+
+	return signupBonusRiskDecision{
+		BlockBonus: len(reasons) > 0,
+		Reasons:    reasons,
+	}
+}
+
+func (s *AuthService) recordSignupRiskDecision(ctx context.Context, user *User, signupSource string, riskCtx SignupRiskContext, risk signupBonusRiskDecision, bonusGranted bool) {
+	riskRepo, ok := s.userRepo.(signupRiskRepository)
+	if !ok || user == nil || user.ID <= 0 {
+		return
+	}
+	decision := "bonus_granted"
+	if !bonusGranted {
+		decision = "bonus_blocked"
+	}
+	if len(risk.Reasons) == 0 && !bonusGranted {
+		decision = "bonus_not_granted"
+	}
+	if err := riskRepo.RecordSignupRiskEvent(ctx, SignupRiskEvent{
+		UserID:            user.ID,
+		Email:             strings.ToLower(strings.TrimSpace(user.Email)),
+		EmailDomain:       signupRiskEmailDomain(user.Email),
+		ClientIP:          normalizeSignupRiskToken(riskCtx.ClientIP),
+		DeviceFingerprint: normalizeSignupDeviceFingerprint(riskCtx.DeviceFingerprint),
+		SignupSource:      normalizeOAuthSignupSource(signupSource),
+		Decision:          decision,
+		Reasons:           risk.Reasons,
+		BonusGranted:      bonusGranted,
+	}); err != nil {
+		logger.LegacyPrintf("service.auth", "[Auth] Failed to record signup risk event: user_id=%d err=%v", user.ID, err)
+	}
+}
+
+func (s *AuthService) markSignupRiskUserForReview(ctx context.Context, user *User, reasons []string) {
+	if s == nil || user == nil || user.ID <= 0 || s.userRepo == nil {
+		return
+	}
+	user.Status = StatusDisabled
+	user.Balance = 0
+	note := "signup_risk_review: " + strings.Join(reasons, ",")
+	if strings.TrimSpace(user.Notes) != "" {
+		user.Notes = strings.TrimSpace(user.Notes) + "\n" + note
+	} else {
+		user.Notes = note
+	}
+	if _, err := s.userRepo.SetBalance(ctx, user.ID, 0); err != nil {
+		logger.LegacyPrintf("service.auth", "[Auth] Failed to clear signup risk user balance: user_id=%d err=%v", user.ID, err)
+	}
+	if err := s.userRepo.Update(ctx, user, UserUpdateFields{Status: true, Notes: true}); err != nil {
+		logger.LegacyPrintf("service.auth", "[Auth] Failed to mark signup risk user for review: user_id=%d err=%v", user.ID, err)
+	}
+}
+
+func signupRiskEmailDomain(email string) string {
+	_, domain, ok := splitEmailForPolicy(email)
+	if !ok {
+		return ""
+	}
+	return domain
+}
+
+func normalizeSignupRiskToken(value string) string {
+	return strings.TrimSpace(value)
+}
+
+func normalizeSignupDeviceFingerprint(value string) string {
+	value = strings.TrimSpace(value)
+	if len(value) > 128 {
+		value = value[:128]
+	}
+	return value
+}
+
+func (s *AuthService) hydrateEffectiveBalance(ctx context.Context, user *User) {
+	s.hydrateUserWallet(ctx, user)
+}
+
+func (s *AuthService) hydrateUserWallet(ctx context.Context, user *User) {
+	if s == nil || user == nil || user.ID <= 0 {
+		return
+	}
+	if reader, ok := s.userRepo.(effectiveBalanceReader); ok {
+		balance, err := reader.GetEffectiveBalance(ctx, user.ID)
+		if err != nil {
+			logger.LegacyPrintf("service.auth", "[Auth] Failed to hydrate effective balance: user_id=%d err=%v", user.ID, err)
+		} else {
+			user.Balance = balance
+		}
+	}
+	if reader, ok := s.userRepo.(userTimeCardReader); ok {
+		cards, err := reader.ListActiveTimeCards(ctx, user.ID)
+		if err != nil {
+			logger.LegacyPrintf("service.auth", "[Auth] Failed to hydrate time cards: user_id=%d err=%v", user.ID, err)
+		} else {
+			user.TimeCards = cards
+		}
 	}
 }
 

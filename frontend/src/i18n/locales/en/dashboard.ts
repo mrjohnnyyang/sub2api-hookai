@@ -89,6 +89,29 @@ export default {
       clickToCopy: 'Click to copy this endpoint',
       speedTest: 'Speed Test',
     },
+    accessGuide: {
+      label: 'Quick Start',
+      title: 'Start using your API key in three steps',
+      description: 'Create a key, copy it into an OpenAI, Anthropic, or Gemini-compatible client, then call the models available to your group.',
+      recharge: 'Recharge / Subscribe',
+      docs: 'View Docs',
+      imageAlt: 'Client model switching example',
+      imageCaption: 'After entering the API Base URL and key in your client, switch directly between models supported by your group.',
+      steps: {
+        create: {
+          title: 'Create an API key',
+          desc: 'Choose an available group and save it to generate a key starting with sk-.'
+        },
+        copy: {
+          title: 'Copy the key and endpoint',
+          desc: 'Copy your key from the list below and choose the API endpoint that matches your client protocol.'
+        },
+        switch: {
+          title: 'Select a model in your client',
+          desc: 'Enter the key in your client, choose an available model, and start sending requests.'
+        }
+      }
+    },
     allGroups: 'All Groups',
     allStatus: 'All Status',
     columnSettings: 'Column Settings',
@@ -209,6 +232,8 @@ export default {
     lastUsedAt: 'Last Used',
     lastUsedIP: 'Last Used IP',
     useKey: 'Use Key',
+    openWebChat: 'Web Chat',
+    openWebChatTooltip: 'Open native AI workspace with this API key',
     quickConfigure: 'Quick Configure',
     quickConfigureModal: {
       title: 'Configure Codex Automatically',
@@ -1295,5 +1320,47 @@ export default {
     selectDateRange: 'Select date range'
   },
 
-  // Admin
+  // Admin,
+  chatStudio: {
+    title: 'Web Chat',
+    description: 'Permission-scoped AI workspace for streaming chat, image generation, and editable PPTX export',
+    newSession: 'New Chat',
+    history: 'History',
+    emptyHistory: 'No conversations yet',
+    modeChat: 'Chat',
+    modeImage: 'Image',
+    modePpt: 'PPT',
+    imageUnsupportedHint: 'Image generation is not enabled for this key group',
+    noActiveKeys: 'No active API keys',
+    loadingModels: 'Loading models…',
+    noAllowedModels: 'No models available',
+    refreshModels: 'Refresh allowed models for this key',
+    reasoningEffort: 'Reasoning effort',
+    effortDefault: 'Thinking: Default',
+    effortNone: 'Thinking: Off',
+    effortLow: 'Thinking: Low',
+    effortMedium: 'Thinking: Medium',
+    effortHigh: 'Thinking: High',
+    systemPrompt: 'System Prompt',
+    systemPromptPlaceholder: 'Optional: customize assistant persona or instructions…',
+    imageSize: 'Size',
+    imageQuality: 'Quality',
+    pptPages: 'Slides',
+    pptTheme: 'Theme',
+    pptAutoImage: 'Auto AI Illustrations',
+    noKeyTitle: 'No active API key found',
+    noKeyDesc: 'Create an active OpenAI API key first. The workspace automatically loads only the models authorized for your key.',
+    goCreateKey: 'Create API Key',
+    welcomeChatTitle: 'AI Chat Workspace',
+    welcomeChatSubtitle: 'Dynamically scoped to your key permissions with streaming reasoning, vision, and Markdown rendering.',
+    welcomeImageTitle: 'AI Image Studio',
+    welcomeImageSubtitle: 'Powered by your authorized gpt-image models with text-to-image, reference editing, and instant PNG download.',
+    welcomePptTitle: 'AI PPT Studio',
+    welcomePptSubtitle: 'Turn any topic or outline into a multi-slide presentation with live preview and editable .pptx export.',
+    placeholderChat: 'Ask anything (paste images for vision, Enter to send, Shift+Enter for newline)…',
+    placeholderImage: 'Describe the image to generate (attach a reference image to edit)…',
+    placeholderPpt: 'Describe your presentation naturally (mention any slide count or let AI decide)…',
+    placeholderPptEdit: 'Follow up to refine this deck (e.g., “expand to 15 slides” or “turn slide 3 into a comparison”)…',
+    send: 'Send',
+  },
 }

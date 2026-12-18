@@ -73,6 +73,16 @@ export async function list(options?: { signal?: AbortSignal }): Promise<UserMoni
 }
 
 /**
+ * Public status page monitor list. It is intentionally read-only and unauthenticated.
+ */
+export async function publicList(options?: { signal?: AbortSignal }): Promise<UserMonitorListResponse> {
+  const { data } = await apiClient.get<UserMonitorListResponse>('/channel-monitors/public', {
+    signal: options?.signal,
+  })
+  return data
+}
+
+/**
  * Get detailed status (multi-window availability + latency) for a single monitor.
  */
 export async function status(id: number): Promise<UserMonitorDetail> {
@@ -80,9 +90,19 @@ export async function status(id: number): Promise<UserMonitorDetail> {
   return data
 }
 
+/**
+ * Public status page monitor detail.
+ */
+export async function publicStatus(id: number): Promise<UserMonitorDetail> {
+  const { data } = await apiClient.get<UserMonitorDetail>(`/channel-monitors/public/${id}/status`)
+  return data
+}
+
 export const channelMonitorUserAPI = {
   list,
+  publicList,
   status,
+  publicStatus,
 }
 
 export default channelMonitorUserAPI

@@ -618,6 +618,8 @@ func (s *AccountUsageService) GetUsageBatch(ctx context.Context, accountIDs []in
 			var usageErr error
 			if supportsAnthropicPassiveUsage(account) {
 				usage, usageErr = s.getPassiveUsageForAccount(gctx, account)
+			} else if !force && account.Platform == PlatformOpenAI && account.Type == AccountTypeOAuth {
+				usage, usageErr = s.getOpenAIUsagePassiveWithAsyncRefresh(gctx, account)
 			} else {
 				usage, usageErr = s.getUsageForAccount(gctx, account, force)
 			}
@@ -773,6 +775,72 @@ func (s *AccountUsageService) syncActiveToPassive(ctx context.Context, account *
 	if usage.SevenDayFable != nil {
 		recoverAnthropicFableWindowLimit(ctx, s.accountRepo, account, usage.SevenDayFable.Utilization/100)
 	}
+}
+
+var openAIAsyncBatchProbeSem = make(chan struct{}, 4)
+
+// getOpenAIUsagePassiveWithAsyncRefresh serves passive /accounts/usage/batch reads
+// directly from the stored Extra snapshot + local window stats (~30ms instead of
+// blocking 2-6s on live chatgpt.com probes for rate-limited accounts), while
+// scheduling a bounded asynchronous refresh in the background when due.
+func (s *AccountUsageService) getOpenAIUsagePassiveWithAsyncRefresh(ctx context.Context, account *Account) (*UsageInfo, error) {
+	now := time.Now()
+	usage := &UsageInfo{Source: "passive"}
+	if account == nil {
+		return usage, nil
+	}
+	applyExtraToUsage(usage, account.Extra, now)
+
+	if shouldRefreshOpenAICodexSnapshot(account, usage, now) && s.shouldProbeOpenAICodexSnapshot(account.ID, now, false) {
+		// Clone account shallowly + Extra map so background refresh never races
+		// with the current HTTP response or concurrent callers.
+		accCopy := *account
+		if account.Extra != nil {
+			extraCopy := make(map[string]any, len(account.Extra))
+			for k, v := range account.Extra {
+				extraCopy[k] = v
+			}
+			accCopy.Extra = extraCopy
+		}
+		select {
+		case openAIAsyncBatchProbeSem <- struct{}{}:
+			go func(a *Account) {
+				defer func() { <-openAIAsyncBatchProbeSem }()
+				bgCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+				defer cancel()
+				if a.IsShadow() || a.IsExcelBPSEnabled() {
+					if s.openAIQuotaService != nil {
+						if quotaUsage, err := s.openAIQuotaService.QueryUsage(bgCtx, a.ID); err == nil {
+							if hasOpenAIQuotaObservation(quotaUsage.schedulingUpdates) && a.ParentAccountID != nil {
+								notifyOpenAIAutoReset(*a.ParentAccountID)
+							}
+						}
+					}
+				} else {
+					_, _ = s.probeOpenAICodexSnapshot(bgCtx, a)
+				}
+			}(&accCopy)
+		default:
+			// Background probe pool saturated; skip this cycle and keep response fast.
+		}
+	}
+
+	if s.usageLogRepo == nil {
+		return usage, nil
+	}
+	if stats, err := s.usageLogRepo.GetAccountWindowStats(ctx, account.ID, codexWindowStatsStart(usage.FiveHour, 5*time.Hour, now)); err == nil {
+		if usage.FiveHour == nil {
+			usage.FiveHour = &UsageProgress{UtilizationUnknown: true}
+		}
+		usage.FiveHour.WindowStats = windowStatsFromAccountStats(stats)
+	}
+	if stats, err := s.usageLogRepo.GetAccountWindowStats(ctx, account.ID, codexWindowStatsStart(usage.SevenDay, 7*24*time.Hour, now)); err == nil {
+		if usage.SevenDay == nil {
+			usage.SevenDay = &UsageProgress{UtilizationUnknown: true}
+		}
+		usage.SevenDay.WindowStats = windowStatsFromAccountStats(stats)
+	}
+	return usage, nil
 }
 
 func (s *AccountUsageService) getOpenAIUsage(ctx context.Context, account *Account, force bool) (*UsageInfo, error) {

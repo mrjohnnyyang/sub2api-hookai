@@ -47,6 +47,26 @@ export interface AvailabilityRow {
   availability_7d: number | null | undefined
 }
 
+export function monitorDisplayName(name: string | null | undefined, provider?: Provider | string): string {
+  const value = (name ?? '').trim()
+  if (provider === PROVIDER_ANTHROPIC && /\bkiro-go\b/i.test(value)) {
+    return 'Claude'
+  }
+  return value || '-'
+}
+
+export function recentAvailabilityPct(
+  points: Array<{ status: MonitorStatus | string }>,
+  limit = 24,
+): number | null {
+  const sample = points.slice(0, limit)
+  if (sample.length === 0) return null
+  const ok = sample.filter(point =>
+    point.status === STATUS_OPERATIONAL || point.status === STATUS_DEGRADED
+  ).length
+  return ok * 100 / sample.length
+}
+
 export function useChannelMonitorFormat() {
   const { t } = useI18n()
 
@@ -206,7 +226,8 @@ export function useChannelMonitorFormat() {
 
   function formatLatency(ms: number | null | undefined): string {
     if (ms == null) return t('monitorCommon.latencyEmpty')
-    return String(Math.round(ms))
+    const seconds = ms / 1000
+    return seconds >= 10 ? seconds.toFixed(1) : seconds.toFixed(2)
   }
 
   function formatPercent(v: number | null | undefined): string {

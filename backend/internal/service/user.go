@@ -78,6 +78,19 @@ type User struct {
 
 	APIKeys       []APIKey
 	Subscriptions []UserSubscription
+	TimeCards     []UserTimeCard
+}
+
+type UserTimeCard struct {
+	ID                   int64
+	Source               string
+	PackageID            string
+	PackageName          string
+	InitialAmount        float64
+	RemainingAmount      float64
+	ExpiresAt            time.Time
+	CreatedAt            time.Time
+	ValidityBusinessDays int
 }
 
 func (u *User) IsAdmin() bool {

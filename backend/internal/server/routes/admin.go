@@ -3,6 +3,7 @@ package routes
 
 import (
 	"github.com/Wei-Shaw/sub2api/internal/handler"
+	adminhandler "github.com/Wei-Shaw/sub2api/internal/handler/admin"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -143,6 +144,8 @@ func RegisterAdminRoutes(
 
 		// 订阅管理
 		registerSubscriptionRoutes(admin, h)
+
+		// 付费用户 / GPT 满血号池 授权
 
 		// 使用记录管理
 		registerUsageRoutes(admin, h)
@@ -577,6 +580,8 @@ func registerAccountRoutes(admin *gin.RouterGroup, h *handler.Handlers, stepUpAu
 		accounts.POST("/batch-delete", h.Admin.Account.BatchDelete)
 		accounts.POST("/batch-clear-error", h.Admin.Account.BatchClearError)
 		accounts.POST("/batch-refresh", h.Admin.Account.BatchRefresh)
+		accounts.POST("/delete-error", h.Admin.Account.DeleteErrorAccounts)
+		accounts.GET("/iq-summary", h.Admin.Account.GetIQSummary)
 
 		// Antigravity 默认模型映射
 		accounts.GET("/antigravity/default-model-mapping", h.Admin.Account.GetAntigravityDefaultModelMapping)
@@ -1157,6 +1162,16 @@ func registerChannelMonitorRoutes(admin *gin.RouterGroup, h *handler.Handlers, s
 		monitors.DELETE("/:id", h.Admin.ChannelMonitor.Delete)
 		monitors.POST("/:id/run", h.Admin.ChannelMonitor.Run)
 		monitors.GET("/:id/history", h.Admin.ChannelMonitor.History)
+	}
+
+	// HookAI Pelican live visual intelligence showcase (admin-only, 10-minute rotation)
+	pelican := admin.Group("/hookai-pelican-showcase")
+	{
+		pelicanHandler := adminhandler.NewPelicanShowcaseHandler("")
+		pelican.GET("", pelicanHandler.List)
+		pelican.GET("/:id/html", pelicanHandler.GetHTML)
+		pelican.POST("/trigger", pelicanHandler.Trigger)
+		pelican.PUT("/settings", pelicanHandler.UpdateSettings)
 	}
 
 	templates := admin.Group("/channel-monitor-templates")

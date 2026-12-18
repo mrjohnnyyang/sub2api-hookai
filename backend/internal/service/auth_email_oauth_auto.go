@@ -145,6 +145,7 @@ func (s *AuthService) loginOrRegisterVerifiedEmailOAuth(
 		user = s.applyOAuthSignupPromoCode(ctx, user, promoCode)
 	}
 	s.RecordSuccessfulLogin(ctx, user.ID)
+	s.hydrateUserWallet(ctx, user)
 
 	tokenPair, err := s.GenerateTokenPair(ctx, user, "")
 	if err != nil {
@@ -205,7 +206,7 @@ func (s *AuthService) createEmailOAuthUser(ctx context.Context, email, username,
 		}
 		return nil, false, ErrServiceUnavailable
 	}
-	s.postAuthUserBootstrap(ctx, user, providerType, false)
+	s.postAuthUserBootstrap(ctx, user, providerType, false, SignupRiskContext{})
 	s.assignSubscriptions(ctx, user.ID, grantPlan.Subscriptions, "auto assigned by signup defaults")
 	// snapshot user × platform quota（fail-open）
 	_ = s.snapshotPlatformQuotaDefaults(ctx, user.ID, &grantPlan)

@@ -3,31 +3,24 @@
     <TablePageLayout>
       <template #filters>
         <div ref="whitelistBatchStatusTarget" />
-        <div class="flex flex-wrap-reverse items-start justify-between gap-3">
-          <AccountTableFilters
-            class="lg:w-auto lg:flex-1"
-            v-model:searchQuery="params.search"
-            :filters="params"
-            :groups="groups"
-            @update:filters="(newFilters) => Object.assign(params, newFilters)"
-            @change="debouncedReload"
-            @update:searchQuery="debouncedReload"
-          />
+        <div class="flex flex-col gap-3">
           <AccountTableActions
             :loading="loading"
             @refresh="handleManualRefresh"
             @create="showCreate = true"
           >
             <template #after>
-<NewFeatureBadge v-if="authStore.user?.id != null" :notice-id="NEW_FEATURE_NOTICES.accountUpstreamErrors" :user-id="authStore.user?.id" />
-              <a href="/admin/upstream-channels" class="btn btn-secondary" data-testid="manage-upstream-channels">{{ t('upstreamEntities.manage') }}</a>
+<div class="relative inline-flex items-center">
+                <a href="/admin/upstream-channels" class="btn btn-secondary whitespace-nowrap" data-testid="manage-upstream-channels">{{ t('upstreamEntities.manage') }}</a>
+                <NewFeatureBadge v-if="authStore.user?.id != null" :notice-id="NEW_FEATURE_NOTICES.accountUpstreamErrors" :user-id="authStore.user?.id" compact class="absolute -right-0.5 -top-0.5" />
+              </div>
               <!-- Auto Refresh Dropdown -->
               <div class="relative" ref="autoRefreshDropdownRef" data-testid="account-auto-refresh">
-                <div class="flex items-center gap-1">
+                <div class="relative inline-flex items-center">
                   <button
                     ref="autoRefreshTriggerRef"
                     @click="toggleAutoRefreshDropdown"
-                    class="btn btn-secondary px-2 md:px-3"
+                    class="btn btn-secondary whitespace-nowrap px-2 md:px-3"
                     :title="t('admin.accounts.autoRefresh')"
                   >
                     <Icon name="refresh" size="sm" :class="[autoRefreshEnabled ? 'animate-spin' : '']" />
@@ -44,6 +37,7 @@
                     :notice-id="NEW_FEATURE_NOTICES.accountAutoRefreshUpstreamModels"
                     :user-id="authStore.user?.id"
                     compact
+                    class="absolute -right-0.5 -top-0.5"
                   />
                 </div>
                 <div
@@ -201,7 +195,28 @@
                 </Teleport>
               </div>
             </template>
+            <template #afterCreate>
+              <button
+                type="button"
+                class="btn btn-danger inline-flex items-center gap-1.5 whitespace-nowrap"
+                :disabled="deletingErrorAccounts"
+                :title="t('admin.accounts.deleteErrorAccounts')"
+                @click="openDeleteErrorAccountsDialog"
+              >
+                <Icon name="trash" size="sm" />
+                <span>{{ t('admin.accounts.deleteErrorAccounts') }}</span>
+              </button>
+            </template>
           </AccountTableActions>
+          <AccountTableFilters
+            class="w-full"
+            v-model:searchQuery="params.search"
+            :filters="params"
+            :groups="groups"
+            @update:filters="(newFilters) => Object.assign(params, newFilters)"
+            @change="debouncedReload"
+            @update:searchQuery="debouncedReload"
+          />
         </div>
         <div
           v-if="hasPendingListSync"
@@ -217,6 +232,47 @@
         </div>
       </template>
       <template #table>
+        <div class="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-gray-200/80 bg-gray-50/70 px-3 py-2 dark:border-dark-700 dark:bg-dark-800/60">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span class="mr-1 text-xs font-medium text-gray-500 dark:text-gray-400">测智状态:</span>
+            <button
+              v-for="pill in iqFilterPills"
+              :key="pill.value || 'all'"
+              type="button"
+              :class="[
+                'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors',
+                params.iq_status === pill.value
+                  ? pill.activeClass
+                  : 'border-gray-200 bg-white text-gray-600 hover:bg-gray-100 dark:border-dark-600 dark:bg-dark-800 dark:text-gray-300 dark:hover:bg-dark-700'
+              ]"
+              @click="selectIQStatusFilter(pill.value)"
+            >
+              <span v-if="pill.dotClass" :class="['h-1.5 w-1.5 rounded-full', pill.dotClass]" />
+              <span>{{ pill.label }}</span>
+              <span class="rounded-full bg-black/5 px-1.5 py-0.2 text-[11px] tabular-nums dark:bg-white/10">{{ pill.count }}</span>
+            </button>
+          </div>
+          <div class="flex items-center gap-2">
+            <button
+              v-if="params.iq_status && pagination.total > 0"
+              type="button"
+              class="inline-flex items-center gap-1 rounded-md bg-primary-600 px-2.5 py-1 text-xs font-medium text-white shadow-sm transition-colors hover:bg-primary-700 disabled:opacity-50"
+              :disabled="selectingAllResults"
+              @click="handleSelectAllResults"
+            >
+              <span>{{ selectingAllResults ? '正在全选…' : `全选这 ${pagination.total} 个号` }}</span>
+            </button>
+            <button
+              type="button"
+              class="inline-flex items-center gap-1 rounded-md border border-gray-200 bg-white px-2 py-1 text-xs text-gray-600 transition-colors hover:bg-gray-100 disabled:opacity-50 dark:border-dark-600 dark:bg-dark-800 dark:text-gray-300 dark:hover:bg-dark-700"
+              :disabled="iqSummaryLoading"
+              title="刷新测智统计"
+              @click="loadIQSummary"
+            >
+              <span>{{ iqSummaryLoading ? '统计中…' : '刷新统计' }}</span>
+            </button>
+          </div>
+        </div>
         <AccountBulkActionsBar
           :selected-ids="selIds"
           :total-results="pagination.total"
@@ -341,6 +397,17 @@
               >
                 <span :class="['h-1.5 w-1.5 rounded-full', getOpenAICompactMeta(row)?.dotClass]" />
                 <span>{{ getOpenAICompactMeta(row)?.label }}</span>
+              </div>
+              <div
+                v-if="getHookAIIQMeta(row)"
+                :class="[
+                  'inline-flex items-center gap-1.5 pl-0.5 text-[11px] font-medium leading-4',
+                  getHookAIIQMeta(row)?.className
+                ]"
+                :title="getHookAIIQTitle(row)"
+              >
+                <span :class="['h-1.5 w-1.5 rounded-full', getHookAIIQMeta(row)?.dotClass]" />
+                <span>{{ getHookAIIQMeta(row)?.label }}</span>
               </div>
             </div>
           </template>
@@ -541,18 +608,19 @@
       </template>
       <template #pagination><Pagination v-if="pagination.total > 0" :page="pagination.page" :total="pagination.total" :page-size="pagination.page_size" @update:page="handlePageChange" @update:pageSize="handlePageSizeChange" /></template>
     </TablePageLayout>
-    <NewAPIUpstreamConfigDialog v-if="authStore.isAdmin" :show="newAPIConfigAccount !== null" :account="newAPIConfigAccount" @close="newAPIConfigAccount = null" @saved="reload" />
-    <CreateAccountModal :show="showCreate" :proxies="proxies" :proxies-loading="proxiesLoading" :proxies-load-error="proxiesLoadError" :groups="groups" @retry-proxies="retryProxyCatalog" @close="showCreate = false" @created="handleAccountsCreated" />
-    <EditAccountModal :show="showEdit" :account="edAcc" :proxies="proxies" :proxies-loading="proxiesLoading" :proxies-load-error="proxiesLoadError" :groups="groups" @retry-proxies="retryProxyCatalog" @close="showEdit = false" @updated="handleAccountUpdated" />
-    <ReAuthAccountModal :show="showReAuth" :account="reAuthAcc" @close="closeReAuthModal" @reauthorized="handleAccountUpdated" />
-    <AccountTestModal :show="showTest" :account="testingAcc" @close="closeTestModal" @tested="reload" />
-    <AccountStatsModal :show="showStats" :account="statsAcc" @close="closeStatsModal" />
-    <IQTestModal :show="showIQTest" :account="iqTestingAcc" :accounts="accounts" @close="closeIQTestModal" />
-    <ScheduledTestsPanel :show="showSchedulePanel" :account-id="scheduleAcc?.id ?? null" :model-options="scheduleModelOptions" @close="closeSchedulePanel" />
+    <NewAPIUpstreamConfigDialog v-if="authStore.isAdmin && newAPIConfigAccount !== null" :show="newAPIConfigAccount !== null" :account="newAPIConfigAccount" @close="newAPIConfigAccount = null" @saved="reload" />
+    <CreateAccountModal v-if="showCreate" :show="showCreate" :proxies="proxies" :proxies-loading="proxiesLoading" :proxies-load-error="proxiesLoadError" :groups="groups" @retry-proxies="retryProxyCatalog" @close="showCreate = false" @created="handleAccountsCreated" />
+    <EditAccountModal v-if="showEdit" :show="showEdit" :account="edAcc" :proxies="proxies" :proxies-loading="proxiesLoading" :proxies-load-error="proxiesLoadError" :groups="groups" @retry-proxies="retryProxyCatalog" @close="showEdit = false" @updated="handleAccountUpdated" />
+    <ReAuthAccountModal v-if="showReAuth" :show="showReAuth" :account="reAuthAcc" @close="closeReAuthModal" @reauthorized="handleAccountUpdated" />
+    <AccountTestModal v-if="showTest" :show="showTest" :account="testingAcc" @close="closeTestModal" @tested="reload" />
+    <AccountStatsModal v-if="showStats" :show="showStats" :account="statsAcc" @close="closeStatsModal" />
+    <IQTestModal v-if="showIQTest" :show="showIQTest" :account="iqTestingAcc" :accounts="accounts" @close="closeIQTestModal" />
+    <ScheduledTestsPanel v-if="showSchedulePanel" :show="showSchedulePanel" :account-id="scheduleAcc?.id ?? null" :model-options="scheduleModelOptions" @close="closeSchedulePanel" />
     <AccountActionMenu :show="menu.show" :account="menu.acc" :anchor-rect="menu.anchorRect" @close="menu.show = false" @test="handleTest" @stats="handleViewStats" @schedule="handleSchedule" @iq-test="handleIQTest" @duplicate="handleDuplicateAccount" @reauth="handleReAuth" @refresh-token="handleRefresh" @recover-state="handleRecoverState" @reset-quota="handleResetQuota" @set-privacy="handleSetPrivacy" @create-spark-shadow="handleCreateSparkShadow" />
-    <SyncFromCrsModal v-if="authStore.isAdmin" :show="showSync" @close="showSync = false" @synced="reload" />
-    <ImportDataModal :show="showImportData" @close="showImportData = false" @imported="handleDataImported" />
+    <SyncFromCrsModal v-if="authStore.isAdmin && showSync" :show="showSync" @close="showSync = false" @synced="reload" />
+    <ImportDataModal v-if="showImportData" :show="showImportData" @close="showImportData = false" @imported="handleDataImported" />
     <BulkEditAccountModal
+      v-if="showBulkEdit"
       :batch-status-target="whitelistBatchStatusTarget"
       :show="showBulkEdit"
       :account-ids="selIds"
@@ -567,8 +635,9 @@
       @updated="handleBulkUpdated"
       @whitelists-saved="reload"
     />
-    <TempUnschedStatusModal :show="showTempUnsched" :account="tempUnschedAcc" @close="showTempUnsched = false" @reset="handleTempUnschedReset" />
+    <TempUnschedStatusModal v-if="showTempUnsched" :show="showTempUnsched" :account="tempUnschedAcc" @close="showTempUnsched = false" @reset="handleTempUnschedReset" />
     <ConfirmDialog :show="showDeleteDialog" :title="t('admin.accounts.deleteAccount')" :message="t('admin.accounts.deleteConfirm', { name: deletingAcc?.name })" :confirm-text="t('common.delete')" :cancel-text="t('common.cancel')" :danger="true" @confirm="confirmDelete" @cancel="showDeleteDialog = false" />
+    <ConfirmDialog :show="showDeleteErrorAccountsDialog" :title="t('admin.accounts.deleteErrorAccountsTitle')" :message="t('admin.accounts.deleteErrorAccountsConfirm')" :confirm-text="t('admin.accounts.deleteErrorAccounts')" :cancel-text="t('common.cancel')" :danger="true" @confirm="confirmDeleteErrorAccounts" @cancel="showDeleteErrorAccountsDialog = false" />
     <ConfirmDialog :show="showCreateShadowDialog" :title="t('admin.accounts.createSparkShadow')" :message="t('admin.accounts.createSparkShadowConfirm', { name: creatingShadowAcc?.name })" @confirm="confirmCreateSparkShadow" @cancel="showCreateShadowDialog = false" />
     <ConfirmDialog :show="showExportDataDialog" :title="t('admin.accounts.dataExport')" :message="t('admin.accounts.dataExportConfirmMessage')" :confirm-text="t('admin.accounts.dataExportConfirm')" :cancel-text="t('common.cancel')" @confirm="handleExportData" @cancel="showExportDataDialog = false">
       <label v-if="authStore.isAdmin" class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
@@ -576,8 +645,8 @@
         <span>{{ t('admin.accounts.dataExportIncludeProxies') }}</span>
       </label>
     </ConfirmDialog>
-    <ErrorPassthroughRulesModal v-if="authStore.isAdmin" :show="showErrorPassthrough" @close="showErrorPassthrough = false" />
-    <TLSFingerprintProfilesModal v-if="authStore.isAdmin" :show="showTLSFingerprintProfiles" @close="showTLSFingerprintProfiles = false" />
+    <ErrorPassthroughRulesModal v-if="authStore.isAdmin && showErrorPassthrough" :show="showErrorPassthrough" @close="showErrorPassthrough = false" />
+    <TLSFingerprintProfilesModal v-if="authStore.isAdmin && showTLSFingerprintProfiles" :show="showTLSFingerprintProfiles" @close="showTLSFingerprintProfiles = false" />
     <TotpStepUpDialog :controller="accountExportStepUp" />
     <AccountPerformanceDialog v-if="performanceAccount" :key="performanceAccount.id" :account-id="performanceAccount.id" :account-name="performanceAccount.name" :notice-user-id="authStore.isAdmin ? authStore.user?.id : null" :upstream-error-threshold="performanceErrorThreshold" @close="performanceAccount = null" @updated="refreshPerformance" />
     <BulkExport2FADialog v-if="authStore.isAdmin && export2faIds.length" :account-ids="export2faIds" @close="export2faIds = []" />
@@ -587,7 +656,7 @@
 <script setup lang="ts">
 import UpstreamCostGuardStatus from '@/components/account/UpstreamCostGuardStatus.vue'
 import { isValidAccountCostMultiplier } from '@/utils/accountCost'
-import { ref, reactive, computed, onMounted, onUnmounted, toRaw, watch } from 'vue'
+import { ref, reactive, computed, defineAsyncComponent, onMounted, onUnmounted, toRaw, watch } from 'vue'
 import { useIntervalFn } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
@@ -608,18 +677,22 @@ import Pagination from '@/components/common/Pagination.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import NewFeatureBadge from '@/components/common/NewFeatureBadge.vue'
 import { isDirectVideoOAuth } from '@/utils/codexVideoRead'
-import { CreateAccountModal, EditAccountModal, BulkEditAccountModal, SyncFromCrsModal, TempUnschedStatusModal } from '@/components/account'
+const CreateAccountModal = defineAsyncComponent(() => import('@/components/account/CreateAccountModal.vue'))
+const EditAccountModal = defineAsyncComponent(() => import('@/components/account/EditAccountModal.vue'))
+const BulkEditAccountModal = defineAsyncComponent(() => import('@/components/account/BulkEditAccountModal.vue'))
+const SyncFromCrsModal = defineAsyncComponent(() => import('@/components/account/SyncFromCrsModal.vue'))
+const TempUnschedStatusModal = defineAsyncComponent(() => import('@/components/account/TempUnschedStatusModal.vue'))
 import AccountTableActions from '@/components/admin/account/AccountTableActions.vue'
 import AccountTableFilters from '@/components/admin/account/AccountTableFilters.vue'
 import AccountBulkActionsBar from '@/components/admin/account/AccountBulkActionsBar.vue'
 import BulkExport2FADialog from '@/components/admin/account/BulkExport2FADialog.vue'
 import AccountActionMenu from '@/components/admin/account/AccountActionMenu.vue'
-import ImportDataModal from '@/components/admin/account/ImportDataModal.vue'
-import ReAuthAccountModal from '@/components/admin/account/ReAuthAccountModal.vue'
-import AccountTestModal from '@/components/admin/account/AccountTestModal.vue'
-import AccountStatsModal from '@/components/admin/account/AccountStatsModal.vue'
-import IQTestModal from '@/components/admin/account/IQTestModal.vue'
-import ScheduledTestsPanel from '@/components/admin/account/ScheduledTestsPanel.vue'
+const ImportDataModal = defineAsyncComponent(() => import('@/components/admin/account/ImportDataModal.vue'))
+const ReAuthAccountModal = defineAsyncComponent(() => import('@/components/admin/account/ReAuthAccountModal.vue'))
+const AccountTestModal = defineAsyncComponent(() => import('@/components/admin/account/AccountTestModal.vue'))
+const AccountStatsModal = defineAsyncComponent(() => import('@/components/admin/account/AccountStatsModal.vue'))
+const IQTestModal = defineAsyncComponent(() => import('@/components/admin/account/IQTestModal.vue'))
+const ScheduledTestsPanel = defineAsyncComponent(() => import('@/components/admin/account/ScheduledTestsPanel.vue'))
 import type { SelectOption } from '@/components/common/Select.vue'
 import AccountStatusIndicator from '@/components/account/AccountStatusIndicator.vue'
 import AccountUsageCell from '@/components/account/AccountUsageCell.vue'
@@ -632,12 +705,12 @@ import { performanceWindowMinutes, type AccountPerformance } from '@/types/accou
 import AccountCapacityCell from '@/components/account/AccountCapacityCell.vue'
 import ExcelBPS403Badge from '@/components/account/ExcelBPS403Badge.vue'
 import UpstreamBillingRateCell from '@/components/account/UpstreamBillingRateCell.vue'
-import NewAPIUpstreamConfigDialog from '@/components/account/NewAPIUpstreamConfigDialog.vue'
+const NewAPIUpstreamConfigDialog = defineAsyncComponent(() => import('@/components/account/NewAPIUpstreamConfigDialog.vue'))
 import AccountPriorityCell from '@/components/account/AccountPriorityCell.vue'
 import PlatformTypeBadge from '@/components/common/PlatformTypeBadge.vue'
 import Icon from '@/components/icons/Icon.vue'
-import ErrorPassthroughRulesModal from '@/components/admin/ErrorPassthroughRulesModal.vue'
-import TLSFingerprintProfilesModal from '@/components/admin/TLSFingerprintProfilesModal.vue'
+const ErrorPassthroughRulesModal = defineAsyncComponent(() => import('@/components/admin/ErrorPassthroughRulesModal.vue'))
+const TLSFingerprintProfilesModal = defineAsyncComponent(() => import('@/components/admin/TLSFingerprintProfilesModal.vue'))
 import { fetchAllAccountIds } from '@/utils/accountSelection'
 import { buildGrokUsageRefreshKey, buildAccountUsageRefreshKey } from '@/utils/accountUsageRefresh'
 import { formatDateTime, formatRelativeTime } from '@/utils/format'
@@ -737,6 +810,8 @@ const bulkEditFromFilters = ref(false)
 const bulkEditTarget = ref<AccountBulkEditTarget | null>(null)
 const showTempUnsched = ref(false)
 const showDeleteDialog = ref(false)
+const showDeleteErrorAccountsDialog = ref(false)
+const deletingErrorAccounts = ref(false)
 const showCreateShadowDialog = ref(false)
 const showReAuth = ref(false)
 const showTest = ref(false)
@@ -1346,7 +1421,10 @@ const {
   initialParams: {
     ...loadInitialAccountFilterValues(),
     type: '',
+    plan_type: '',
     privacy_mode: '',
+    usage_window: '',
+    iq_status: '',
     group: '',
     search: '',
     lite: '1',
@@ -1723,6 +1801,80 @@ watch(accounts, (rows) => {
     Object.entries(usageBatchRequestTokenByAccountId.value).filter(([key]) => visibleIDs.has(key))
   )
 })
+
+const iqSummary = ref({ total: 0, normal: 0, degraded: 0, error: 0, unchecked: 0 })
+const iqSummaryLoading = ref(false)
+
+const iqFilterPills = computed(() => [
+  {
+    value: '',
+    label: '全部',
+    count: iqSummary.value.total,
+    dotClass: '',
+    activeClass: 'border-primary-500 bg-primary-50 text-primary-700 dark:border-primary-400 dark:bg-primary-900/30 dark:text-primary-200'
+  },
+  {
+    value: 'normal',
+    label: '不降智',
+    count: iqSummary.value.normal,
+    dotClass: 'bg-emerald-500',
+    activeClass: 'border-emerald-500 bg-emerald-50 text-emerald-700 dark:border-emerald-400 dark:bg-emerald-900/30 dark:text-emerald-200'
+  },
+  {
+    value: 'degraded',
+    label: '疑似降智',
+    count: iqSummary.value.degraded,
+    dotClass: 'bg-rose-500',
+    activeClass: 'border-rose-500 bg-rose-50 text-rose-700 dark:border-rose-400 dark:bg-rose-900/30 dark:text-rose-200'
+  },
+  {
+    value: 'error',
+    label: '测智异常',
+    count: iqSummary.value.error,
+    dotClass: 'bg-amber-500',
+    activeClass: 'border-amber-500 bg-amber-50 text-amber-700 dark:border-amber-400 dark:bg-amber-900/30 dark:text-amber-200'
+  },
+  {
+    value: 'unchecked',
+    label: '未测智',
+    count: iqSummary.value.unchecked,
+    dotClass: 'bg-gray-400',
+    activeClass: 'border-gray-500 bg-gray-100 text-gray-800 dark:border-gray-400 dark:bg-dark-700 dark:text-gray-100'
+  }
+])
+
+const loadIQSummary = async () => {
+  if (iqSummaryLoading.value) return
+  iqSummaryLoading.value = true
+  try {
+    const raw = toRaw(params) as Record<string, unknown>
+    const data = await adminAPI.accounts.getIQSummary({
+      platform: typeof raw.platform === 'string' ? raw.platform : '',
+      type: typeof raw.type === 'string' ? raw.type : '',
+      plan_type: typeof raw.plan_type === 'string' ? raw.plan_type : '',
+      status: typeof raw.status === 'string' ? raw.status : '',
+      group: typeof raw.group === 'string' ? raw.group : '',
+      search: typeof raw.search === 'string' ? raw.search : '',
+      privacy_mode: typeof raw.privacy_mode === 'string' ? raw.privacy_mode : '',
+      usage_window: typeof raw.usage_window === 'string' ? raw.usage_window : ''
+    })
+    if (data && typeof data.total === 'number') {
+      iqSummary.value = data
+    }
+  } catch (err) {
+    console.warn('Failed to load IQ summary:', err)
+  } finally {
+    iqSummaryLoading.value = false
+  }
+}
+
+const selectIQStatusFilter = async (statusValue: string) => {
+  const next = (params as any).iq_status === statusValue ? '' : statusValue
+  ;(params as any).iq_status = next
+  clearSelection()
+  await reload()
+}
+
 
 const isAnyModalOpen = computed(() => {
   return (
@@ -2217,6 +2369,54 @@ function getOpenAICompactTitle(row: any): string {
   return `${label} | ${t('admin.accounts.openai.compactLastChecked')}: ${formatDateTime(new Date(checkedAt))}`
 }
 
+function getHookAIIQMeta(row: any): { label: string; className: string; dotClass: string } | null {
+  const iq = row?.extra?.hookai_iq_check
+  if (!iq || typeof iq !== 'object') return null
+  switch (iq.status) {
+    case 'normal':
+      return {
+        label: '不降智',
+        className: 'text-emerald-600 dark:text-emerald-300',
+        dotClass: 'bg-emerald-500 shadow-[0_0_0_2px_rgba(16,185,129,0.14)]'
+      }
+    case 'degraded':
+      return {
+        label: '疑似降智',
+        className: 'text-rose-600 dark:text-rose-300',
+        dotClass: 'bg-rose-500 shadow-[0_0_0_2px_rgba(244,63,94,0.14)]'
+      }
+    case 'error': {
+      const detail = String(iq.detail || '').toLowerCase()
+      const kind = String(iq.error_kind || '')
+      let subLabel = '测智异常'
+      if (kind === 'overloaded' || detail.includes('overloaded')) subLabel = '测智异常 · 过载'
+      else if (kind === 'quota_429' || detail.includes('429') || detail.includes('usage_limit')) subLabel = '测智异常 · 429'
+      else if (kind === 'invalid_token_401' || detail.includes('401') || detail.includes('invalidated')) subLabel = '测智异常 · Token失效'
+      else if (kind === 'unsupported_model' || detail.includes('not supported')) subLabel = '测智异常 · 模型不支持'
+      return {
+        label: subLabel,
+        className: 'text-amber-600 dark:text-amber-300',
+        dotClass: 'bg-amber-500 shadow-[0_0_0_2px_rgba(245,158,11,0.14)]'
+      }
+    }
+    default:
+      return null
+  }
+}
+
+function getHookAIIQTitle(row: any): string {
+  const iq = row?.extra?.hookai_iq_check
+  if (!iq || typeof iq !== 'object') return ''
+  const parts = [
+    iq.label || iq.status,
+    iq.model ? `模型: ${iq.model}` : '',
+    iq.checked_at ? `时间: ${iq.checked_at}` : '',
+    iq.detail ? `详情: ${iq.detail}` : ''
+  ].filter(Boolean)
+  return parts.join(' · ')
+}
+
+
 function getAntigravityTierClass(row: any): string {
   const tier = getAntigravityTierFromRow(row)
   switch (tier) {
@@ -2529,10 +2729,13 @@ const buildBulkEditFilterSnapshot = () => {
   return {
     platform: typeof rawParams.platform === 'string' ? rawParams.platform : '',
     type: typeof rawParams.type === 'string' ? rawParams.type : '',
+    plan_type: typeof rawParams.plan_type === 'string' ? rawParams.plan_type : '',
     status: typeof rawParams.status === 'string' ? rawParams.status : '',
     group: typeof rawParams.group === 'string' ? rawParams.group : '',
     search: typeof rawParams.search === 'string' ? rawParams.search : '',
     privacy_mode: typeof rawParams.privacy_mode === 'string' ? rawParams.privacy_mode : '',
+    usage_window: typeof rawParams.usage_window === 'string' ? rawParams.usage_window : '',
+    iq_status: typeof rawParams.iq_status === 'string' ? rawParams.iq_status : '',
     sort_by: typeof rawParams.sort_by === 'string' ? rawParams.sort_by : '',
     sort_order: sortOrder
   }
@@ -3021,6 +3224,35 @@ const confirmCreateSparkShadow = async () => {
 }
 const handleDelete = (a: Account) => { deletingAcc.value = a; showDeleteDialog.value = true }
 const confirmDelete = async () => { if(!deletingAcc.value) return; try { await adminAPI.accounts.delete(deletingAcc.value.id); showDeleteDialog.value = false; deletingAcc.value = null; reload() } catch (error) { console.error('Failed to delete account:', error) } }
+const openDeleteErrorAccountsDialog = () => {
+  closeAccountToolsDropdown()
+  showDeleteErrorAccountsDialog.value = true
+}
+
+
+const confirmDeleteErrorAccounts = async () => {
+  if (deletingErrorAccounts.value) return
+  deletingErrorAccounts.value = true
+  try {
+    const result = await adminAPI.accounts.deleteErrorAccounts()
+    showDeleteErrorAccountsDialog.value = false
+    if (result.failed > 0) {
+      appStore.showError(t('admin.accounts.deleteErrorAccountsPartial', { success: result.success, failed: result.failed }))
+    } else if (result.success > 0) {
+      appStore.showSuccess(t('admin.accounts.deleteErrorAccountsSuccess', { count: result.success }))
+    } else {
+      appStore.showSuccess(t('admin.accounts.deleteErrorAccountsNone'))
+    }
+    await reload()
+  } catch (error) {
+    console.error('Failed to delete error accounts:', error)
+    appStore.showError(t('admin.accounts.deleteErrorAccountsFailed'))
+  } finally {
+    deletingErrorAccounts.value = false
+  }
+}
+
+
 const handleToggleSchedulable = async (a: Account) => {
   if (togglingSchedulableIds.has(a.id)) return
   const nextSchedulable = !a.schedulable
@@ -3095,6 +3327,7 @@ const handleClickOutside = (event: MouseEvent) => {
 }
 
 onMounted(async () => {
+  void loadIQSummary()
   if (typeof window !== 'undefined') {
     desktopViewportMediaQuery = window.matchMedia(desktopViewportQuery)
     isDesktopViewport.value = desktopViewportMediaQuery.matches

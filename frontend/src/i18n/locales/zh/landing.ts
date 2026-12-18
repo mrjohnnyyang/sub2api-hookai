@@ -14,9 +14,37 @@ export default {
     login: '登录',
     getStarted: '立即开始',
     goToDashboard: '进入控制台',
+    nav: {
+      features: '功能',
+      pricing: '价格',
+      models: '模型',
+      docs: '文档',
+      keyInspect: '密钥用量',
+      community: '社区',
+      status: '状态',
+      signup: '注册',
+      exchangeRate: '实时汇率'
+    },
     // 新增：面向用户的价值主张
+    hero: {
+      badge: '统一 AI API 网关',
+      titleMain: '一个接口',
+      titleHighlight: '连接所有 AI 能力',
+      description: '统一接入 OpenAI、Claude、Gemini、Codex 等模型，集中管理账号、计费、订阅与团队用量。',
+      primaryAction: '立即开始',
+      secondaryAction: '查看模型',
+      stats: {
+        models: '可用模型',
+        providers: '上游平台',
+        protocols: '兼容协议',
+        saving: '成本可控'
+      }
+    },
     heroSubtitle: '一个密钥，畅用多个 AI 模型',
     heroDescription: '无需管理多个订阅账号，一站式接入 Claude、GPT、Gemini 等主流 AI 服务',
+    partners: {
+      title: '已接入主流 AI 平台'
+    },
     tags: {
       subscriptionToApi: '订阅转 API',
       stickySession: '会话保持',
@@ -50,12 +78,45 @@ export default {
       subtitle: '简单三步，开始省心使用 AI'
     },
     features: {
+      title: '为稳定 API 服务而设计',
+      description: '从账号调度、协议兼容到用量计费，Sub2API 帮你把多平台 AI 能力统一成一个可靠入口。',
       unifiedGateway: '一键接入',
       unifiedGatewayDesc: '获取一个 API 密钥，即可调用所有已接入的 AI 模型，无需分别申请。',
       multiAccount: '稳定可靠',
       multiAccountDesc: '智能调度多个上游账号，自动切换和负载均衡，告别频繁报错。',
       balanceQuota: '用多少付多少',
-      balanceQuotaDesc: '按实际使用量计费，支持设置配额上限，团队用量一目了然。'
+      balanceQuotaDesc: '按实际使用量计费，支持设置配额上限，团队用量一目了然。',
+      items: {
+        unified: {
+          title: '统一 API 网关',
+          desc: '一个 Base URL 和 API Key 即可调用多平台模型，减少客户端配置和维护成本。'
+        },
+        routing: {
+          title: '智能账号调度',
+          desc: '按模型、分组、额度和账号状态自动选择上游，降低单账号限流和异常影响。'
+        },
+        cost: {
+          title: '订阅与用量计费',
+          desc: '支持余额、套餐、订阅、配额和用量统计，适合个人、团队和付费用户管理。'
+        },
+        monitoring: {
+          title: '可观测与风控',
+          desc: '集中查看请求、成本、错误、账号状态和渠道健康，异常时能快速定位。'
+        }
+      }
+    },
+    quickstartBlock: {
+      title: '开发者快速接入'
+    },
+    dev: {
+      titlePrefix: '几分钟接入',
+      titleHighlight: '现有 AI 客户端',
+      description: '兼容 OpenAI、Anthropic、Gemini 等协议，适配常见 SDK、CLI 和自动化工具。',
+      points: {
+        protocols: '统一 OpenAI / Anthropic / Gemini 兼容入口',
+        agents: '支持 Codex、Claude Code、Gemini CLI 等开发者工具',
+        streaming: '支持流式响应、会话保持、模型映射和失败回退'
+      }
     },
     // 优势对比
     comparison: {
@@ -107,11 +168,108 @@ export default {
     cta: {
       title: '准备好开始了吗？',
       description: '注册即可获得免费试用额度，体验一站式 AI 服务',
-      button: '免费注册'
+      button: '免费注册',
+      primaryButton: '免费注册',
+      secondaryButton: '查看文档'
+    },
+    advantage: {
+      title: '比单独订阅更灵活',
+      description: '把官方订阅和多平台账号统一成可管理、可计费、可审计的 API 服务。',
+      cards: {
+        openai: {
+          badge: 'OpenAI',
+          title: '统一 OpenAI 生态',
+          desc: '集中管理 OpenAI/Codex 账号和模型访问。',
+          points: {
+            p1: '兼容 OpenAI Chat、Responses 等接口',
+            p2: '支持模型映射和别名',
+            p3: '按组控制模型白名单',
+            p4: '请求日志和成本统计统一沉淀'
+          }
+        },
+        claude: {
+          badge: 'Claude',
+          title: 'Claude 订阅转 API',
+          desc: '把 Claude 账号能力接入统一网关。',
+          points: {
+            p1: '支持 Claude 兼容调用',
+            p2: '多账号轮询和失败切换',
+            p3: '适配 Claude Code 等工具',
+            p4: '集中查看账号健康状态'
+          }
+        },
+        gemini: {
+          badge: 'Gemini',
+          title: 'Gemini 与多平台扩展',
+          desc: '为更多 AI 平台保留统一接入方式。',
+          points: {
+            p1: '支持 Gemini 兼容协议',
+            p2: '统一密钥和分组权限',
+            p3: '统一余额、订阅和额度管理',
+            p4: '便于后续扩展更多上游'
+          }
+        }
+      }
+    },
+    community: {
+      title: '持续运营的 AI API 服务',
+      description: '通过公告、文档和支持流程，让用户清楚了解服务状态与使用方式。',
+      items: {
+        announcements: {
+          title: '公告通知',
+          desc: '及时发布维护、模型变更和服务说明。'
+        },
+        support: {
+          title: '使用支持',
+          desc: '帮助用户完成密钥配置、模型切换和问题排查。'
+        },
+        exchange: {
+          title: '团队协作',
+          desc: '适合团队共享模型能力，同时保留权限和用量控制。'
+        }
+      }
     },
     footer: {
+      description: '统一的 AI API 网关，提供可靠的模型访问和用量管理。',
       allRightsReserved: '保留所有权利。'
     }
+  },
+
+  modelHub: {
+    eyebrow: '模型广场',
+    title: '可用模型',
+    totalCount: '{count} 个模型',
+    description: '浏览可用模型、能力和当前分组价格。',
+    searchPlaceholder: '搜索模型...',
+    viewList: '列表',
+    viewGrid: '网格',
+    filterAll: '全部',
+    filterProvider: '供应商',
+    filterCapability: '能力',
+    filterGroup: '分组',
+    noModels: '未找到模型',
+    colModel: '模型',
+    colCapability: '能力',
+    colGroups: '分组',
+    input: '输入',
+    output: '输出',
+    context: '上下文',
+    groupsUnit: '个分组',
+    basePrice: '基础价格',
+    cacheRead: '缓存读取',
+    cacheWrite: '缓存写入',
+    perRequest: '每次请求',
+    groupPrices: '分组价格',
+    lowest: '最低',
+    discount: '优惠 {percent}%',
+    exclusiveGroup: '专属',
+    publicGroup: '公开',
+    copyModel: '复制模型名',
+    copySuccess: '模型名已复制',
+    copyFailed: '模型名复制失败',
+    loadFailed: '加载模型失败',
+    capabilities: {},
+    features: {}
   },
 
   // Key Usage Query Page

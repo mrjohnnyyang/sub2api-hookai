@@ -82,7 +82,7 @@ func AnthropicToResponsesWithOptions(req *AnthropicRequest, options AnthropicToR
 		out.Tools = convertAnthropicToolsToResponses(req.Tools)
 	}
 
-	// An explicit thinking disable takes precedence over output_config.effort.
+	// Explicitly disabled thinking takes precedence over output_config.effort.
 	effort := anthropicReasoningEffort(req)
 	if (openai.GPT63ModelID(req.Model) != "" || openai.GPT62ModelID(req.Model) != "" || openai.IsGPT61SolModelSpelling(req.Model) || openai.IsGPT61TerraModelSpelling(req.Model)) && req.OutputConfig != nil && req.OutputConfig.Effort == "max" && effort != "none" {
 		effort = "max"
@@ -479,16 +479,28 @@ func anthropicReasoningEffort(req *AnthropicRequest) string {
 	if req.OutputConfig != nil && req.OutputConfig.Effort != "" {
 		effort = req.OutputConfig.Effort
 	}
-	return mapAnthropicEffortToResponses(effort)
+	return mapAnthropicEffortToResponses(req.Model, effort)
 }
 
-// mapAnthropicEffortToResponses maps shared effort levels directly and maps
-// Anthropic's max to OpenAI's xhigh.
-func mapAnthropicEffortToResponses(effort string) string {
+// mapAnthropicEffortToResponses maps shared effort levels directly. Anthropic's
+// max maps to GPT-5.6 max when supported and xhigh for older GPT-5 models.
+func mapAnthropicEffortToResponses(model, effort string) string {
 	if effort == "max" {
+		if isGPT56Model(model) {
+			return "max"
+		}
 		return "xhigh"
 	}
 	return effort // low→low, medium→medium, high→high, unknown→passthrough
+}
+
+func isGPT56Model(model string) bool {
+	model = strings.ToLower(strings.TrimSpace(model))
+	if strings.Contains(model, "/") {
+		parts := strings.Split(model, "/")
+		model = parts[len(parts)-1]
+	}
+	return strings.HasPrefix(model, "gpt-5.6")
 }
 
 // convertAnthropicToolsToResponses maps Anthropic tool definitions to

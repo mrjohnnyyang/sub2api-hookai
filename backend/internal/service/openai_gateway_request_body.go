@@ -72,6 +72,43 @@ func buildOpenAIResponsesURLForPlatform(platform string, base string) string {
 	return buildOpenAIResponsesURL(base)
 }
 
+const openAIPreserveNoneReasoningEffortExtraKey = "openai_preserve_none_reasoning_effort"
+
+// isDeepSeekNoneEffortModel reports whether a raw or mapped model identifier targets
+// a DeepSeek model (e.g. "deepseek-v4.1-flash", "agentrouter/deepseek-v4.1-flash"),
+// which natively supports reasoning.effort="none" to disable thinking on
+// compatible Responses/Chat upstreams.
+func isDeepSeekNoneEffortModel(model string) bool {
+	m := strings.ToLower(strings.TrimSpace(model))
+	return m != "" && strings.Contains(m, "deepseek")
+}
+
+// shouldPreserveThirdPartyNoneReasoningEffort reports whether a non-official
+// OpenAI API-Key upstream should keep reasoning.effort="none" intact instead of
+// rewriting it to "low" or stripping it.
+//
+// Precedence:
+//  1. Explicit bool in account.Extra["openai_preserve_none_reasoning_effort"]
+//  2. DeepSeek model name (either requested or account-mapped upstream model)
+func shouldPreserveThirdPartyNoneReasoningEffort(account *Account, models ...string) bool {
+	if account != nil && account.Extra != nil {
+		if v, ok := account.Extra[openAIPreserveNoneReasoningEffortExtraKey].(bool); ok {
+			return v
+		}
+	}
+	for _, model := range models {
+		if isDeepSeekNoneEffortModel(model) {
+			return true
+		}
+		if account != nil && model != "" {
+			if mapped := account.GetMappedModel(model); isDeepSeekNoneEffortModel(mapped) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func shouldPreserveOpenAIResponsesNoneReasoningEffort(account *Account, model string) bool {
 	if account == nil {
 		return false
@@ -89,7 +126,10 @@ func shouldPreserveOpenAIResponsesNoneReasoningEffort(account *Account, model st
 		return false
 	}
 	baseURL := strings.TrimSpace(account.GetCredential("base_url"))
-	return baseURL == "" || isOfficialOpenAIModelsBaseURL(baseURL)
+	if baseURL == "" || isOfficialOpenAIModelsBaseURL(baseURL) {
+		return true
+	}
+	return shouldPreserveThirdPartyNoneReasoningEffort(account, model)
 }
 
 const openAIRequestBodyJSONValidatedKey = "openai_request_body_json_validated"
@@ -113,6 +153,39 @@ func isOpenAIRequestBodyJSONValidated(c *gin.Context) bool {
 	}
 	validated, ok := v.(bool)
 	return ok && validated
+}
+
+// stripOpenAIResponsesNoneReasoningEffort 无条件把 "none" 档视为"不传"：
+// 删除 reasoning.effort / reasoning_effort，以及因此变空的 reasoning 对象。
+// 与 filterOpenAIResponsesNoneReasoningEffortForAccount 的区别是不做 official /
+// OAuth / passthrough 的保留判定——调用方（第三方 apikey 上游）自行确保只用于
+// 不认 "none" 的自建网关，避免官方 Chat Completions 语义被改写。
+func stripOpenAIResponsesNoneReasoningEffort(body []byte) ([]byte, bool) {
+	if len(body) == 0 || !bytes.Contains(body, []byte("none")) {
+		return body, false
+	}
+	out := body
+	changed := false
+	if effort := gjson.GetBytes(out, "reasoning.effort"); effort.Type == gjson.String &&
+		strings.EqualFold(strings.TrimSpace(effort.String()), "none") {
+		if next, err := sjson.DeleteBytes(out, "reasoning.effort"); err == nil {
+			out, changed = next, true
+		}
+	}
+	if effort := gjson.GetBytes(out, "reasoning_effort"); effort.Type == gjson.String &&
+		strings.EqualFold(strings.TrimSpace(effort.String()), "none") {
+		if next, err := sjson.DeleteBytes(out, "reasoning_effort"); err == nil {
+			out, changed = next, true
+		}
+	}
+	if changed {
+		if r := gjson.GetBytes(out, "reasoning"); r.IsObject() && !gjsonObjectHasMembers(r) {
+			if next, err := sjson.DeleteBytes(out, "reasoning"); err == nil {
+				out = next
+			}
+		}
+	}
+	return out, changed
 }
 
 // Codex 0.149.0 needs a single advertised effort to directly select a visible
@@ -3250,6 +3323,49 @@ func usesLegacyOpenAIMaxEffort(model string) bool {
 	default:
 		return false
 	}
+}
+
+// shouldRelaxOfficialReasoningEffortScale 判断是否可以对官方目录的推理档位校验放宽。
+// 仅对 base_url 指向非官方 OpenAI 的自建/第三方兼容上游成立：这些站常借用官方模型名
+// （gpt-6.1-sol / gpt-6.3-astra …），但自身只接受 low/medium/high/xhigh/max，
+// 收到 none 会直接 400，而官方目录校验也会在出站前拒掉它。
+func shouldRelaxOfficialReasoningEffortScale(account *Account) bool {
+	if account == nil || !account.IsOpenAIApiKey() || account.IsOpenAIPassthroughEnabled() {
+		return false
+	}
+	baseURL := strings.TrimSpace(account.GetOpenAIBaseURL())
+	return baseURL != "" && !isOfficialOpenAIModelsBaseURL(baseURL)
+}
+
+// normalizeNoneReasoningEffortToLow 把 none / minimal 归一化为 low（而非删除），
+// 这样既通过官方目录校验，也满足第三方上游只接受 low 及以上档位的要求。
+func normalizeNoneReasoningEffortToLow(body []byte) ([]byte, bool) {
+	if len(body) == 0 {
+		return body, false
+	}
+	out := body
+	changed := false
+	for _, path := range []string{"reasoning.effort", "reasoning_effort", "output_config.effort"} {
+		effort := strings.ToLower(strings.TrimSpace(gjson.GetBytes(out, path).String()))
+		if effort != "none" && effort != "minimal" {
+			continue
+		}
+		if next, err := sjson.SetBytes(out, path, "low"); err == nil {
+			out, changed = next, true
+		}
+	}
+	return out, changed
+}
+
+// validateGPT61CompatRequestForAccount 只对官方 OpenAI 上游执行官方目录的推理档位校验。
+// 第三方兼容上游（AnyRouter / JarvisAI / XingChiAPI / ChatFlowsAI 等）借用官方模型名，
+// 但并不受官方 gpt-6.x 档位表约束，且客户端"关闭思考"会发 none / thinking.type=disabled，
+// 强行校验只会把可用上游打死。
+func validateGPT61CompatRequestForAccount(account *Account, body []byte, model string) error {
+	if shouldRelaxOfficialReasoningEffortScale(account) {
+		return nil
+	}
+	return validateGPT61CompatRequest(body, model)
 }
 
 // validateGPT61CompatRequest validates the converted request after model

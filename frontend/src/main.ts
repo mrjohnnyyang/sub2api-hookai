@@ -3,6 +3,7 @@ import { createPinia } from 'pinia'
 import App from './App.vue'
 import router from './router'
 import i18n, { initI18n } from './i18n'
+import { resolveRouteLocaleScopes } from './i18n/scopes'
 import { useAppStore } from '@/stores/app'
 import { applySiteTheme } from '@/composables/useSiteTheme'
 import { updateFavicon } from '@/utils/branding'
@@ -44,13 +45,35 @@ async function bootstrap() {
   }
   updateFavicon(appStore.siteLogo)
 
-  await initI18n(['core'])
+  // Predict the initial route's locale scopes from saved auth state (pure sync read)
+  // so core + console/admin translations and the lazy route chunk download in parallel
+  // instead of a 3-hop serial waterfall (core -> route chunk -> console/admin).
+  let initialAuthenticated = false
+  let initialPrivileged = false
+  try {
+    const savedToken = localStorage.getItem('auth_token')
+    const savedUser = localStorage.getItem('auth_user')
+    if (savedToken && savedUser) {
+      const parsed = JSON.parse(savedUser) as { role?: string }
+      initialAuthenticated = true
+      initialPrivileged = parsed?.role === 'admin' || parsed?.role === 'observer'
+    }
+  } catch {
+    // Fallback safely to core/route-resolved scopes
+  }
+  const initialScopes = resolveRouteLocaleScopes(
+    window.location.pathname || '/',
+    initialAuthenticated,
+    initialPrivileged
+  )
+
+  const i18nReady = initI18n(initialScopes)
 
   app.use(router)
   app.use(i18n)
 
-  // 等待路由器完成初始导航后再挂载，避免竞态条件导致的空白渲染
-  await router.isReady()
+  // Parallel wait: initial translations + route component resolution complete together
+  await Promise.all([i18nReady, router.isReady()])
   app.mount('#app')
 }
 

@@ -5,6 +5,7 @@ package web
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
@@ -268,6 +269,35 @@ func TestFrontendServer_InjectSettings(t *testing.T) {
 		result := server.injectSettings(settingsJSON)
 
 		assert.Contains(t, string(result), `window.__APP_CONFIG__={"nested":{"array":[1,2,3]},"special":"<>&"};`)
+	})
+}
+
+func TestFrontendServer_SettingsJSONAddsBuildVersion(t *testing.T) {
+	t.Run("fills_missing_version", func(t *testing.T) {
+		server := &FrontendServer{version: "0.1.166"}
+
+		settingsJSON, err := server.settingsJSON(map[string]any{
+			"site_name": "HookAI",
+		})
+		require.NoError(t, err)
+
+		var got map[string]any
+		require.NoError(t, json.Unmarshal(settingsJSON, &got))
+		assert.Equal(t, "HookAI", got["site_name"])
+		assert.Equal(t, "0.1.166", got["version"])
+	})
+
+	t.Run("preserves_existing_version", func(t *testing.T) {
+		server := &FrontendServer{version: "0.1.166"}
+
+		settingsJSON, err := server.settingsJSON(map[string]any{
+			"version": "custom-version",
+		})
+		require.NoError(t, err)
+
+		var got map[string]any
+		require.NoError(t, json.Unmarshal(settingsJSON, &got))
+		assert.Equal(t, "custom-version", got["version"])
 	})
 }
 

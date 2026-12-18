@@ -63,6 +63,7 @@ func buildSMTPMessageAlternative(config *SMTPConfig, to, subject, body, plain st
 	fmt.Fprintf(&message, "Date: %s\r\n", time.Now().UTC().Format(time.RFC1123Z))
 	fmt.Fprintf(&message, "Message-ID: %s\r\n", messageID)
 	fmt.Fprintf(&message, "Subject: %s\r\n", subjectHeader)
+	fmt.Fprint(&message, "Auto-Submitted: auto-generated\r\nX-Auto-Response-Suppress: All\r\n")
 	if plain != "" {
 		writer := multipart.NewWriter(&message)
 		fmt.Fprintf(&message, "MIME-Version: 1.0\r\nContent-Type: multipart/alternative; boundary=%q\r\n\r\n", writer.Boundary())

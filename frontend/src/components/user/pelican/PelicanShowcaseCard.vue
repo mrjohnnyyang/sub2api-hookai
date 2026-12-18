@@ -1,7 +1,7 @@
 <template>
   <article
     ref="cardRef"
-    class="group relative overflow-hidden rounded-2xl border border-gray-200/80 bg-white/70 shadow-card backdrop-blur-xl transition-all duration-300 ease-out hover:-translate-y-1 hover:border-gray-300 hover:shadow-card-hover dark:border-dark-700/70 dark:bg-dark-800/60 dark:hover:border-primary-500/30"
+    class="group relative overflow-hidden rounded-2xl border border-gray-200/80 bg-white/70 shadow-card backdrop-blur-md transition-all duration-300 ease-out hover:-translate-y-1 hover:border-gray-300 hover:shadow-card-hover dark:border-dark-700/70 dark:bg-dark-800/60 dark:hover:border-primary-500/30"
     data-testid="pelican-showcase-card"
   >
     <div class="relative aspect-[4/3] overflow-hidden border-b border-gray-100 bg-gray-50 dark:border-dark-700/70 dark:bg-dark-900/40">

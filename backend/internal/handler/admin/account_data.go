@@ -2,6 +2,7 @@ package admin
 
 import (
 	"context"
+	"encoding/base64"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -82,6 +83,10 @@ type DataImportRequest struct {
 	GroupIDs             []int64     `json:"group_ids"`
 	Data                 DataPayload `json:"data"`
 	SkipDefaultGroupBind *bool       `json:"skip_default_group_bind"`
+	TargetGroupID        *int64      `json:"target_group_id"`
+	TargetGroupName      string      `json:"target_group_name"`
+	TargetGroupNames     []string    `json:"target_group_names"`
+	TargetPlatform       string      `json:"target_platform"`
 }
 
 type DataImportResult struct {
@@ -317,6 +322,23 @@ func (h *AccountHandler) importData(ctx context.Context, req DataImportRequest) 
 	dataPayload := req.Data
 	result := DataImportResult{}
 
+	targetGroupIDs, err := h.resolveDataImportTargetGroupIDs(ctx, req)
+	if err != nil {
+		return result, err
+	}
+	if len(req.GroupIDs) > 0 {
+		seen := make(map[int64]struct{}, len(targetGroupIDs)+len(req.GroupIDs))
+		for _, id := range targetGroupIDs {
+			seen[id] = struct{}{}
+		}
+		for _, id := range req.GroupIDs {
+			if _, ok := seen[id]; !ok {
+				seen[id] = struct{}{}
+				targetGroupIDs = append(targetGroupIDs, id)
+			}
+		}
+	}
+
 	existingProxies, err := h.listAllProxies(ctx)
 	if err != nil {
 		return result, err
@@ -517,6 +539,7 @@ func (h *AccountHandler) importData(ctx context.Context, req DataImportRequest) 
 		}
 
 		enrichCredentialsFromIDToken(&item)
+		normalizeOpenAIOAuthImportCredentialExpiry(&item)
 
 		accountInput := &service.CreateAccountInput{
 			OAuthImportSource:    service.OAuthImportJSON,
@@ -531,7 +554,7 @@ func (h *AccountHandler) importData(ctx context.Context, req DataImportRequest) 
 			Priority:             item.Priority,
 			RateMultiplier:       item.RateMultiplier,
 			GroupRateMultiplier:  item.GroupRateMultiplier,
-			GroupIDs:             req.GroupIDs,
+			GroupIDs:             append([]int64(nil), targetGroupIDs...),
 			ExpiresAt:            item.ExpiresAt,
 			AutoPauseOnExpired:   item.AutoPauseOnExpired,
 			SkipDefaultGroupBind: skipDefaultGroupBind,
@@ -651,7 +674,10 @@ func (h *AccountHandler) resolveExportAccounts(ctx context.Context, ids []int64,
 		}
 	}
 
-	return h.listAccountsFiltered(ctx, platform, accountType, status, search, groupID, privacyMode, sortBy, sortOrder)
+	exportCtx := service.WithAccountIQStatusFilter(ctx, c.Query("iq_status"))
+	exportCtx = service.WithAccountUsageWindowFilter(exportCtx, c.Query("usage_window"))
+	exportCtx = service.WithAccountPlanTypeFilter(exportCtx, c.Query("plan_type"))
+	return h.listAccountsFiltered(exportCtx, platform, accountType, status, search, groupID, privacyMode, sortBy, sortOrder)
 }
 
 func (h *AccountHandler) resolveExportProxies(ctx context.Context, accounts []service.Account) ([]service.Proxy, error) {
@@ -937,3 +963,252 @@ func normalizeProxyStatus(status string) string {
 		return normalized
 	}
 }
+
+func (h *AccountHandler) resolveDataImportTargetGroupIDs(ctx context.Context, req DataImportRequest) ([]int64, error) {
+	targetGroupName := strings.TrimSpace(req.TargetGroupName)
+	targetGroupNames := normalizeDataImportTargetGroupNames(req.TargetGroupNames)
+	targetPlatform := normalizeDataImportTargetPlatform(req.TargetPlatform)
+	if req.TargetGroupID == nil && len(targetGroupNames) == 0 && targetGroupName == "" && targetPlatform == "" {
+		return nil, nil
+	}
+
+	if req.TargetGroupID != nil {
+		if *req.TargetGroupID <= 0 {
+			return nil, infraerrors.BadRequest("INVALID_IMPORT_TARGET_GROUP", "target_group_id must be greater than 0")
+		}
+		group, err := h.adminService.GetGroup(ctx, *req.TargetGroupID)
+		if err != nil {
+			return nil, err
+		}
+		return validateDataImportTargetGroup(group)
+	}
+
+	if len(targetGroupNames) > 0 {
+		return h.resolveDataImportTargetGroupNames(ctx, targetGroupNames)
+	}
+
+	if targetPlatform != "" {
+		return h.resolveDataImportTargetPlatformGroupIDs(ctx, targetPlatform)
+	}
+
+	return h.resolveDataImportTargetGroupNames(ctx, []string{targetGroupName})
+}
+
+func normalizeDataImportTargetGroupNames(names []string) []string {
+	seen := make(map[string]struct{}, len(names))
+	out := make([]string, 0, len(names))
+	for _, name := range names {
+		trimmed := strings.TrimSpace(name)
+		if trimmed == "" {
+			continue
+		}
+		key := strings.ToLower(trimmed)
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		out = append(out, trimmed)
+	}
+	return out
+}
+
+func dataImportTargetGroupNameAliases(name string) []string {
+	trimmed := strings.TrimSpace(name)
+	switch strings.ToLower(trimmed) {
+	case "gpt-pro", "gpt pro":
+		return []string{trimmed, "GPT 满血号池"}
+	default:
+		return []string{trimmed}
+	}
+}
+
+func normalizeDataImportTargetPlatform(platform string) string {
+	switch strings.ToLower(strings.TrimSpace(platform)) {
+	case "":
+		return ""
+	case service.PlatformOpenAI, "open-ai", "open_ai", "gpt":
+		return service.PlatformOpenAI
+	default:
+		return strings.ToLower(strings.TrimSpace(platform))
+	}
+}
+
+func (h *AccountHandler) resolveDataImportTargetGroupNames(ctx context.Context, names []string) ([]int64, error) {
+	groups, _, err := h.adminService.ListGroups(ctx, 1, dataPageCap, service.PlatformOpenAI, service.StatusActive, "", nil, "name", "asc")
+	if err != nil {
+		return nil, err
+	}
+
+	byName := make(map[string]service.Group, len(groups))
+	for i := range groups {
+		group := groups[i]
+		byName[strings.ToLower(strings.TrimSpace(group.Name))] = group
+	}
+
+	groupIDs := make([]int64, 0, len(names))
+	for _, name := range names {
+		var group service.Group
+		var ok bool
+		for _, candidate := range dataImportTargetGroupNameAliases(name) {
+			group, ok = byName[strings.ToLower(strings.TrimSpace(candidate))]
+			if ok {
+				break
+			}
+		}
+		if !ok {
+			return nil, infraerrors.BadRequest("IMPORT_TARGET_GROUP_NOT_FOUND", fmt.Sprintf("target group %q not found", name))
+		}
+		ids, err := validateDataImportTargetGroup(&group)
+		if err != nil {
+			return nil, err
+		}
+		groupIDs = append(groupIDs, ids...)
+	}
+
+	return groupIDs, nil
+}
+
+func (h *AccountHandler) resolveDataImportTargetPlatformGroupIDs(ctx context.Context, platform string) ([]int64, error) {
+	if platform != service.PlatformOpenAI {
+		return nil, infraerrors.BadRequest("INVALID_IMPORT_TARGET_PLATFORM", "target_platform must be openai")
+	}
+
+	groups, _, err := h.adminService.ListGroups(ctx, 1, dataPageCap, platform, service.StatusActive, "", nil, "name", "asc")
+	if err != nil {
+		return nil, err
+	}
+
+	seen := make(map[int64]struct{}, len(groups))
+	groupIDs := make([]int64, 0, len(groups))
+	for i := range groups {
+		group := groups[i]
+		if group.ID <= 0 || group.Platform != platform || group.Status != service.StatusActive || group.IsSubscriptionType() {
+			continue
+		}
+		if _, ok := seen[group.ID]; ok {
+			continue
+		}
+		seen[group.ID] = struct{}{}
+		groupIDs = append(groupIDs, group.ID)
+	}
+
+	if len(groupIDs) == 0 {
+		return nil, infraerrors.BadRequest("IMPORT_TARGET_PLATFORM_GROUPS_NOT_FOUND", "no active OpenAI account groups found")
+	}
+	return groupIDs, nil
+}
+
+func validateDataImportTargetGroup(group *service.Group) ([]int64, error) {
+	if group == nil || group.ID <= 0 {
+		return nil, infraerrors.BadRequest("INVALID_IMPORT_TARGET_GROUP", "target group not found")
+	}
+	if group.Platform != service.PlatformOpenAI {
+		return nil, infraerrors.BadRequest("INVALID_IMPORT_TARGET_GROUP", "target group must be an OpenAI group")
+	}
+	if group.Status != service.StatusActive {
+		return nil, infraerrors.BadRequest("INVALID_IMPORT_TARGET_GROUP", "target group must be active")
+	}
+	if group.IsSubscriptionType() {
+		return nil, infraerrors.BadRequest("INVALID_IMPORT_TARGET_GROUP", "target group must be a standard account group")
+	}
+	return []int64{group.ID}, nil
+}
+
+
+// normalizeOpenAIOAuthImportCredentialExpiry repairs exported/imported OpenAI
+// OAuth credentials whose expires_at is missing or the Unix epoch sentinel 0.
+// Some upstream exports include a valid JWT access_token plus expires_at=0; if
+// stored as-is, request and background refresh paths immediately refresh and can
+// permanently disable otherwise temporarily usable accounts when the refresh
+// token has already been rotated by the source system.
+func normalizeOpenAIOAuthImportCredentialExpiry(item *DataAccount) {
+	if item == nil || item.Credentials == nil {
+		return
+	}
+	if strings.ToLower(strings.TrimSpace(item.Platform)) != service.PlatformOpenAI {
+		return
+	}
+	if strings.ToLower(strings.TrimSpace(item.Type)) != service.AccountTypeOAuth {
+		return
+	}
+	if !dataImportCredentialExpiryNeedsJWTRepair(item.Credentials["expires_at"]) {
+		return
+	}
+	accessToken, _ := item.Credentials["access_token"].(string)
+	expiresAt, ok := parseJWTExpiry(accessToken)
+	if !ok || !expiresAt.After(time.Now().UTC()) {
+		return
+	}
+	item.Credentials["expires_at"] = expiresAt.UTC().Format(time.RFC3339)
+}
+
+func dataImportCredentialExpiryNeedsJWTRepair(value any) bool {
+	if value == nil {
+		return true
+	}
+	switch v := value.(type) {
+	case string:
+		trimmed := strings.TrimSpace(v)
+		if trimmed == "" || trimmed == "0" {
+			return true
+		}
+		if ts, err := strconv.ParseInt(trimmed, 10, 64); err == nil {
+			return ts <= 0
+		}
+		if _, err := time.Parse(time.RFC3339, trimmed); err == nil {
+			return false
+		}
+		return true
+	case json.Number:
+		ts, err := v.Int64()
+		return err != nil || ts <= 0
+	case float64:
+		return int64(v) <= 0
+	case int64:
+		return v <= 0
+	case int:
+		return v <= 0
+	default:
+		return true
+	}
+}
+
+func parseJWTExpiry(token string) (time.Time, bool) {
+	parts := strings.Split(strings.TrimSpace(token), ".")
+	if len(parts) < 2 {
+		return time.Time{}, false
+	}
+	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return time.Time{}, false
+	}
+	var claims map[string]any
+	if err := json.Unmarshal(payload, &claims); err != nil {
+		return time.Time{}, false
+	}
+	exp, ok := jwtNumericDate(claims["exp"])
+	if !ok || exp <= 0 {
+		return time.Time{}, false
+	}
+	return time.Unix(exp, 0).UTC(), true
+}
+
+func jwtNumericDate(value any) (int64, bool) {
+	switch v := value.(type) {
+	case float64:
+		return int64(v), true
+	case json.Number:
+		n, err := v.Int64()
+		return n, err == nil
+	case int64:
+		return v, true
+	case int:
+		return int64(v), true
+	case string:
+		n, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64)
+		return n, err == nil
+	default:
+		return 0, false
+	}
+}
+

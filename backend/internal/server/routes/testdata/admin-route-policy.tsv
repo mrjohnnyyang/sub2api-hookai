@@ -848,3 +848,9 @@ PUT	/api/v1/admin/subsites/:id/status	write	admin	route	false	true	-
 GET	/api/v1/admin/subsites/:id/groups	read	admin	none	false	true	-
 PUT	/api/v1/admin/subsites/:id/groups	write	admin	route	false	true	-
 POST	/api/v1/admin/subsites/:id/settle	write	admin	route	false	true	-
+POST	/api/v1/admin/accounts/delete-error	dangerous	admin	none	false	true	-
+GET	/api/v1/admin/accounts/iq-summary	read	admin	none	false	true	-
+GET	/api/v1/admin/hookai-pelican-showcase	read	admin	none	false	true	-
+GET	/api/v1/admin/hookai-pelican-showcase/:id/html	read	admin	none	false	true	-
+POST	/api/v1/admin/hookai-pelican-showcase/trigger	write	admin	none	false	true	-
+PUT	/api/v1/admin/hookai-pelican-showcase/settings	write	admin	none	false	true	-

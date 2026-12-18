@@ -278,6 +278,11 @@ func (s *AccountService) Create(ctx context.Context, req CreateAccountRequest) (
 		}
 	}
 
+	groupsByID, err := s.loadGroupsByID(ctx, req.GroupIDs)
+	if err != nil {
+		return nil, err
+	}
+
 	// 创建账号
 	account := &Account{
 		Name:        req.Name,
@@ -288,7 +293,7 @@ func (s *AccountService) Create(ctx context.Context, req CreateAccountRequest) (
 		Extra:       prepareCodexFingerprintExtraForCreate(req.Platform, req.Type, req.Extra),
 		ProxyID:     req.ProxyID,
 		Concurrency: req.Concurrency,
-		Priority:    req.Priority,
+		Priority:    normalizeOpenAIAccountPriority(req.Platform, req.Type, req.Credentials, req.Priority),
 		Status:      StatusActive,
 		ExpiresAt:   req.ExpiresAt,
 	}
@@ -297,6 +302,7 @@ func (s *AccountService) Create(ctx context.Context, req CreateAccountRequest) (
 	} else {
 		account.AutoPauseOnExpired = true
 	}
+	applyOpenAIChatGPTSafeModelMapping(account, req.GroupIDs, groupsByID)
 	if req.Platform == PlatformOllamaCloud && req.Type != AccountTypeAPIKey {
 		return nil, errors.New("ollama_cloud accounts only support apikey credentials")
 	}
@@ -484,6 +490,15 @@ func (s *AccountService) Update(ctx context.Context, id int64, req UpdateAccount
 			return nil, err
 		}
 	}
+	effectiveGroupIDs := account.GroupIDs
+	if req.GroupIDs != nil {
+		effectiveGroupIDs = *req.GroupIDs
+	}
+	groupsByID, err := s.loadGroupsByID(ctx, effectiveGroupIDs)
+	if err != nil {
+		return nil, err
+	}
+	applyOpenAIChatGPTSafeModelMapping(account, effectiveGroupIDs, groupsByID)
 
 	// B2-③ 保存期无价门禁：ollama_cloud 账号的可出站模型名必须全部可定价。
 	// 只在可能改变可出站模型集合（platform / model_mapping / allowed_models）
@@ -578,6 +593,31 @@ func (s *AccountService) validateGroupIDsExist(ctx context.Context, groupIDs []i
 		}
 	}
 	return nil
+}
+
+func (s *AccountService) loadGroupsByID(ctx context.Context, groupIDs []int64) (map[int64]*Group, error) {
+	if len(groupIDs) == 0 {
+		return nil, nil
+	}
+	if s.groupRepo == nil {
+		return nil, fmt.Errorf("group repository not configured")
+	}
+
+	groupsByID := make(map[int64]*Group, len(groupIDs))
+	for _, groupID := range groupIDs {
+		if groupID <= 0 {
+			continue
+		}
+		if _, exists := groupsByID[groupID]; exists {
+			continue
+		}
+		group, err := s.groupRepo.GetByID(ctx, groupID)
+		if err != nil {
+			return nil, fmt.Errorf("get group: %w", err)
+		}
+		groupsByID[groupID] = group
+	}
+	return groupsByID, nil
 }
 
 // UpdateStatus 更新账号状态

@@ -740,7 +740,10 @@ describe('user UsageView', () => {
     window.URL.revokeObjectURL = vi.fn(() => {}) as typeof window.URL.revokeObjectURL
     const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
 
-    await (wrapper.vm as any).exportToCSV()
+    const exportButton = wrapper.findAll('button').find((button) => button.text().includes('Export CSV'))
+    expect(exportButton).toBeTruthy()
+    await exportButton!.trigger('click')
+    await flushPromises()
 
     expect(exportedBlob).not.toBeNull()
     expect(query).toHaveBeenCalledWith(expect.objectContaining({
@@ -1074,7 +1077,10 @@ describe('user UsageView', () => {
     window.URL.revokeObjectURL = vi.fn(() => {}) as typeof window.URL.revokeObjectURL
     const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
 
-    await (wrapper.vm as any).exportToCSV()
+    const exportButton = wrapper.findAll('button').find((button) => button.text().includes('Export CSV'))
+    expect(exportButton).toBeTruthy()
+    await exportButton!.trigger('click')
+    await flushPromises()
 
     expect(csvContent).toContain('Billing Mode')
     expect(csvContent).toContain('Image')

@@ -1657,8 +1657,10 @@ func TestOpenAIStreamingTimeout(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "stream data interval timeout") {
 		t.Fatalf("expected stream timeout error, got %v", err)
 	}
-	if !strings.Contains(rec.Body.String(), "\"type\":\"error\"") || !strings.Contains(rec.Body.String(), "stream_timeout") {
-		t.Fatalf("expected OpenAI-compatible error SSE event, got %q", rec.Body.String())
+	if !strings.Contains(rec.Body.String(), "event: response.failed") ||
+		!strings.Contains(rec.Body.String(), `"type":"response.failed"`) ||
+		!strings.Contains(rec.Body.String(), "stream_timeout") {
+		t.Fatalf("expected Responses response.failed SSE event, got %q", rec.Body.String())
 	}
 	payload := strings.TrimSpace(strings.TrimPrefix(rec.Body.String(), "event: error\ndata: "))
 	require.Equal(t, "stream_timeout", gjson.Get(payload, "code").String())
@@ -2552,6 +2554,9 @@ func TestOpenAIStreamingMissingTerminalEventReturnsIncompleteError(t *testing.T)
 	if err == nil || !strings.Contains(err.Error(), "missing terminal event") {
 		t.Fatalf("expected missing terminal event error, got %v", err)
 	}
+	require.Contains(t, rec.Body.String(), "event: response.failed")
+	require.Contains(t, rec.Body.String(), `"type":"response.failed"`)
+	require.Contains(t, rec.Body.String(), "stream_disconnected")
 }
 
 func TestOpenAIStreamingPassthroughMissingTerminalEventReturnsIncompleteError(t *testing.T) {
@@ -2584,6 +2589,9 @@ func TestOpenAIStreamingPassthroughMissingTerminalEventReturnsIncompleteError(t 
 	if err == nil || !strings.Contains(err.Error(), "missing terminal event") {
 		t.Fatalf("expected missing terminal event error, got %v", err)
 	}
+	require.Contains(t, rec.Body.String(), "event: response.failed")
+	require.Contains(t, rec.Body.String(), `"type":"response.failed"`)
+	require.Contains(t, rec.Body.String(), "stream_disconnected")
 }
 
 func TestOpenAIStreamingPassthroughPostOutputDisconnectQuarantinesSharedProxy(t *testing.T) {
@@ -2900,8 +2908,10 @@ func TestOpenAIStreamingTooLong(t *testing.T) {
 	if !errors.Is(err, bufio.ErrTooLong) {
 		t.Fatalf("expected ErrTooLong, got %v", err)
 	}
-	if !strings.Contains(rec.Body.String(), "\"type\":\"error\"") || !strings.Contains(rec.Body.String(), "response_too_large") {
-		t.Fatalf("expected OpenAI-compatible error SSE event, got %q", rec.Body.String())
+	if !strings.Contains(rec.Body.String(), "event: response.failed") ||
+		!strings.Contains(rec.Body.String(), `"type":"response.failed"`) ||
+		!strings.Contains(rec.Body.String(), "response_too_large") {
+		t.Fatalf("expected Responses response.failed SSE event, got %q", rec.Body.String())
 	}
 	payload := strings.TrimSpace(strings.TrimPrefix(rec.Body.String(), "event: error\ndata: "))
 	require.Equal(t, "response_too_large", gjson.Get(payload, "code").String())
@@ -4174,6 +4184,32 @@ func TestHandleErrorResponseCyberPolicyPassthrough(t *testing.T) {
 	mark := GetOpsCyberPolicy(c)
 	require.NotNil(t, mark)
 	require.Equal(t, http.StatusBadRequest, mark.UpstreamStatus)
+}
+
+func TestHandleErrorResponsePassesThroughOpenAIInvalidRequest(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	svc := &OpenAIGatewayService{cfg: &config.Config{}}
+	rec := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(rec)
+	c.Request = httptest.NewRequest(http.MethodPost, "/", nil)
+	body := `{"error":{"code":null,"message":"No tool output found for function call fc_test.","param":"input","type":"invalid_request_error"}}`
+	resp := &http.Response{
+		StatusCode: http.StatusBadRequest,
+		Header:     http.Header{"Content-Type": []string{"application/json"}, "X-Request-Id": []string{"rid-invalid"}},
+		Body:       io.NopCloser(strings.NewReader(body)),
+	}
+
+	_, err := svc.handleErrorResponse(context.Background(), resp, c, &Account{ID: 1, Platform: PlatformOpenAI, Name: "a"}, nil)
+	require.Error(t, err)
+	require.Equal(t, http.StatusBadRequest, rec.Code)
+	require.Equal(t, "invalid_request_error", gjson.Get(rec.Body.String(), "error.type").String())
+	require.Contains(t, gjson.Get(rec.Body.String(), "error.message").String(), "No tool output found")
+	require.NotContains(t, rec.Body.String(), "Upstream request failed")
+	upstreamStatusValue, ok := c.Get(OpsUpstreamStatusCodeKey)
+	require.True(t, ok)
+	upstreamStatus, ok := upstreamStatusValue.(int)
+	require.True(t, ok)
+	require.Equal(t, http.StatusBadRequest, upstreamStatus)
 }
 
 func TestHandleCompatErrorResponseCyberPolicyEarlyReturn(t *testing.T) {

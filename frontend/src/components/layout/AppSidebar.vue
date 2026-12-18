@@ -32,7 +32,7 @@
     <FeatureSearch v-if="isAdmin || showCustomerNavigation" :items="searchNavItems" :collapsed="sidebarCollapsed" @navigate="handleMenuItemClick" />
 
     <!-- Navigation -->
-    <nav ref="sidebarNavRef" class="sidebar-nav scrollbar-hide">
+    <nav ref="sidebarNavRef" class="sidebar-nav scrollbar-hide" @mouseover="handleNavHoverPrefetch" @focusin="handleNavHoverPrefetch">
       <div v-if="authStore.isObserver" class="sidebar-section">
         <router-link to="/admin/accounts" class="sidebar-link mb-1"
           :class="{ 'sidebar-link-active': isActive('/admin/accounts'), 'sidebar-link-collapsed': sidebarCollapsed }"
@@ -87,7 +87,7 @@
                     class="sidebar-link mb-0.5 py-1.5 text-sm"
                     :aria-current="activeChildPath === child.path ? 'page' : undefined"
                     :class="{ 'sidebar-link-active': activeChildPath === child.path }"
-                    :style="child.noticeId ? { paddingRight: '3.5rem' } : undefined"
+                    :style="child.noticeId ? { paddingRight: '1.75rem' } : undefined"
                     @click="handleMenuItemClick(child.path)"
                   >
                     <component :is="child.icon" class="h-4 w-4 flex-shrink-0" />
@@ -97,6 +97,7 @@
                     v-if="child.noticeId"
                     :notice-id="child.noticeId"
                     :user-id="authStore.user?.id"
+                    compact
                     class="absolute right-2 top-1/2 z-10 -translate-y-1/2"
                   />
                 </div>
@@ -124,16 +125,17 @@
                 <span v-if="item.iconSvg" class="h-5 w-5 flex-shrink-0 sidebar-svg-icon" v-html="sanitizeSvg(item.iconSvg)"></span>
                 <component v-else :is="item.icon" class="h-5 w-5 flex-shrink-0" />
                 <span class="sidebar-label" :class="{ 'sidebar-label-collapsed': sidebarCollapsed }" :aria-hidden="sidebarCollapsed ? 'true' : 'false'">{{ item.label }}</span>
-                <NewFeatureBadge v-if="authStore.isAdmin && ['/connect', '/billing'].includes(item.path)" :notice-id="item.path === '/connect' ? NEW_FEATURE_NOTICES.connectHub : NEW_FEATURE_NOTICES.customerBilling" :user-id="authStore.user?.id" :compact="sidebarCollapsed" />
-                <NewFeatureBadge v-if="authStore.isAdmin && ['/admin/oauth-apps', '/settings/app-grants'].includes(item.path)" :notice-id="NEW_FEATURE_NOTICES.oauthApplications" :user-id="authStore.user?.id" :compact="sidebarCollapsed" />
-            <NewFeatureBadge v-if="authStore.isAdmin && item.path === '/settings/mcp'" :notice-id="NEW_FEATURE_NOTICES.managementMCP" :user-id="authStore.user?.id" :compact="sidebarCollapsed" />
+                <NewFeatureBadge v-if="authStore.isAdmin && ['/connect', '/billing'].includes(item.path)" :notice-id="item.path === '/connect' ? NEW_FEATURE_NOTICES.connectHub : NEW_FEATURE_NOTICES.customerBilling" :user-id="authStore.user?.id" compact />
+                <NewFeatureBadge v-if="authStore.isAdmin && ['/admin/oauth-apps', '/settings/app-grants'].includes(item.path)" :notice-id="NEW_FEATURE_NOTICES.oauthApplications" :user-id="authStore.user?.id" compact />
+            <NewFeatureBadge v-if="authStore.isAdmin && item.path === '/settings/mcp'" :notice-id="NEW_FEATURE_NOTICES.managementMCP" :user-id="authStore.user?.id" compact />
 <span v-if="navBadge(item)" class="sidebar-nav-badge" :class="{ 'sidebar-nav-badge-collapsed': sidebarCollapsed }" data-testid="sidebar-nav-badge">{{ sidebarCollapsed ? '' : navBadgeText(item) }}</span>
               </router-link>
               <NewFeatureBadge
                 v-if="item.path === '/admin/settings' && !sidebarCollapsed"
                 :notice-id="NEW_FEATURE_NOTICES.protocolFeatureSwitches"
                 :user-id="authStore.user?.id"
-                class="absolute right-2 top-1/2 z-10 -translate-y-1/2"
+                compact
+                class="absolute right-2.5 top-1/2 z-10 -translate-y-1/2"
               />
               <NewFeatureBadge
                 v-else-if="item.path === '/admin/settings'"
@@ -155,6 +157,18 @@
           </div>
 
           <router-link
+            to="/chat"
+            data-testid="sidebar-web-chat-link"
+            class="sidebar-link mb-1"
+            :class="{ 'sidebar-link-active': isActive('/chat'), 'sidebar-link-collapsed': sidebarCollapsed }"
+            :aria-label="sidebarCollapsed ? t('nav.webChat') : undefined"
+            :title="sidebarCollapsed ? t('nav.webChat') : undefined"
+            @click="handleMenuItemClick('/chat')"
+          >
+            <Icon name="chat" class="h-5 w-5 flex-shrink-0" />
+            <span class="sidebar-label" :class="{ 'sidebar-label-collapsed': sidebarCollapsed }" :aria-hidden="sidebarCollapsed ? 'true' : 'false'">{{ t('nav.webChat') }}</span>
+          </router-link>
+          <router-link
             v-for="item in personalNavItems"
             :key="item.path"
             :to="item.path"
@@ -167,10 +181,10 @@
             <span v-if="item.iconSvg" class="h-5 w-5 flex-shrink-0 sidebar-svg-icon" v-html="sanitizeSvg(item.iconSvg)"></span>
             <component v-else :is="item.icon" class="h-5 w-5 flex-shrink-0" />
             <span class="sidebar-label" :class="{ 'sidebar-label-collapsed': sidebarCollapsed }" :aria-hidden="sidebarCollapsed ? 'true' : 'false'">{{ item.label }}</span>
-            <NewFeatureBadge v-if="authStore.isAdmin && item.path === '/teams'" :notice-id="NEW_FEATURE_NOTICES.teamWorkspace" :user-id="authStore.user?.id" :compact="sidebarCollapsed" />
-            <NewFeatureBadge v-if="authStore.isAdmin && ['/connect', '/billing'].includes(item.path)" :notice-id="item.path === '/connect' ? NEW_FEATURE_NOTICES.connectHub : NEW_FEATURE_NOTICES.customerBilling" :user-id="authStore.user?.id" :compact="sidebarCollapsed" />
-            <NewFeatureBadge v-if="authStore.isAdmin && item.path === '/settings/app-grants'" :notice-id="NEW_FEATURE_NOTICES.oauthApplications" :user-id="authStore.user?.id" :compact="sidebarCollapsed" />
-            <NewFeatureBadge v-if="authStore.isAdmin && item.path === '/settings/mcp'" :notice-id="NEW_FEATURE_NOTICES.managementMCP" :user-id="authStore.user?.id" :compact="sidebarCollapsed" />
+            <NewFeatureBadge v-if="authStore.isAdmin && item.path === '/teams'" :notice-id="NEW_FEATURE_NOTICES.teamWorkspace" :user-id="authStore.user?.id" compact />
+            <NewFeatureBadge v-if="authStore.isAdmin && ['/connect', '/billing'].includes(item.path)" :notice-id="item.path === '/connect' ? NEW_FEATURE_NOTICES.connectHub : NEW_FEATURE_NOTICES.customerBilling" :user-id="authStore.user?.id" compact />
+            <NewFeatureBadge v-if="authStore.isAdmin && item.path === '/settings/app-grants'" :notice-id="NEW_FEATURE_NOTICES.oauthApplications" :user-id="authStore.user?.id" compact />
+            <NewFeatureBadge v-if="authStore.isAdmin && item.path === '/settings/mcp'" :notice-id="NEW_FEATURE_NOTICES.managementMCP" :user-id="authStore.user?.id" compact />
 <span v-if="navBadge(item)" class="sidebar-nav-badge" :class="{ 'sidebar-nav-badge-collapsed': sidebarCollapsed }" data-testid="sidebar-nav-badge">{{ sidebarCollapsed ? '' : navBadgeText(item) }}</span>
           </router-link>
         </div>
@@ -184,6 +198,20 @@
             <ChevronDownIcon class="h-4 w-4" :class="{ '-rotate-90': closedCustomerSections.has(section.id) }" />
           </button>
           <div :id="`customer-section-${section.id}`" v-show="sidebarCollapsed || !closedCustomerSections.has(section.id)">
+            <template v-if="section.id === 'workspace'">
+              <router-link
+                to="/chat"
+                data-testid="sidebar-web-chat-link"
+                class="sidebar-link mb-1"
+                :class="{ 'sidebar-link-active': isActive('/chat'), 'sidebar-link-collapsed': sidebarCollapsed }"
+                :aria-label="sidebarCollapsed ? t('nav.webChat') : undefined"
+                :title="sidebarCollapsed ? t('nav.webChat') : undefined"
+                @click="handleMenuItemClick('/chat')"
+              >
+                <Icon name="chat" class="h-5 w-5 flex-shrink-0" />
+                <span class="sidebar-label" :class="{ 'sidebar-label-collapsed': sidebarCollapsed }" :aria-hidden="sidebarCollapsed ? 'true' : 'false'">{{ t('nav.webChat') }}</span>
+              </router-link>
+            </template>
           <router-link
             v-for="item in section.items"
             :key="item.path"
@@ -199,8 +227,8 @@
             <span v-if="item.iconSvg" class="h-5 w-5 flex-shrink-0 sidebar-svg-icon" v-html="sanitizeSvg(item.iconSvg)"></span>
             <component v-else :is="item.icon" class="h-5 w-5 flex-shrink-0" />
             <span class="sidebar-label" :class="{ 'sidebar-label-collapsed': sidebarCollapsed }" :aria-hidden="sidebarCollapsed ? 'true' : 'false'">{{ item.label }}</span>
-            <NewFeatureBadge v-if="authStore.isAdmin && ['/connect', '/billing'].includes(item.path)" :notice-id="item.path === '/connect' ? NEW_FEATURE_NOTICES.connectHub : NEW_FEATURE_NOTICES.customerBilling" :user-id="authStore.user?.id" :compact="sidebarCollapsed" />
-            <NewFeatureBadge v-if="authStore.isAdmin && item.path === '/settings/mcp'" :notice-id="NEW_FEATURE_NOTICES.managementMCP" :user-id="authStore.user?.id" :compact="sidebarCollapsed" />
+            <NewFeatureBadge v-if="authStore.isAdmin && ['/connect', '/billing'].includes(item.path)" :notice-id="item.path === '/connect' ? NEW_FEATURE_NOTICES.connectHub : NEW_FEATURE_NOTICES.customerBilling" :user-id="authStore.user?.id" compact />
+            <NewFeatureBadge v-if="authStore.isAdmin && item.path === '/settings/mcp'" :notice-id="NEW_FEATURE_NOTICES.managementMCP" :user-id="authStore.user?.id" compact />
 <span v-if="navBadge(item)" class="sidebar-nav-badge" :class="{ 'sidebar-nav-badge-collapsed': sidebarCollapsed }" data-testid="sidebar-nav-badge">{{ sidebarCollapsed ? '' : navBadgeText(item) }}</span>
           </router-link>
             <template v-if="section.id === 'support'">
@@ -318,6 +346,36 @@ const { t, locale } = useI18n()
 
 const route = useRoute()
 const router = useRouter()
+
+// Hover/focus prefetch cache: warms lazy route chunks during the 100-250ms before click
+const prefetchedNavPaths = new Set<string>()
+function prefetchNavPath(path: string) {
+  if (!path || !path.startsWith('/') || path === route.path || prefetchedNavPaths.has(path)) return
+  prefetchedNavPaths.add(path)
+  try {
+    const resolved = router.resolve(path)
+    for (const record of resolved.matched) {
+      const comp = record.components?.default
+      if (typeof comp === 'function') {
+        void (comp as () => Promise<unknown>)().catch(() => {
+          prefetchedNavPaths.delete(path)
+        })
+      }
+    }
+  } catch {
+    prefetchedNavPaths.delete(path)
+  }
+}
+
+function handleNavHoverPrefetch(event: Event) {
+  const target = event.target as HTMLElement | null
+  const link = target?.closest?.('a[href]') as HTMLAnchorElement | null
+  if (!link) return
+  const href = link.getAttribute('href')
+  if (href && href.startsWith('/')) {
+    prefetchNavPath(href)
+  }
+}
 const appStore = useAppStore()
 const authStore = useAuthStore()
 const onboardingStore = useOnboardingStore()

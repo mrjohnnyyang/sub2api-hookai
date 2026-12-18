@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -27,6 +28,7 @@ func (s *PaymentService) CreateOrder(ctx context.Context, req CreateOrderRequest
 	if req.OrderType == "" {
 		req.OrderType = payment.OrderTypeBalance
 	}
+	req.PackageID = strings.TrimSpace(req.PackageID)
 	if normalized := NormalizeVisibleMethod(req.PaymentType); normalized != "" {
 		req.PaymentType = normalized
 	}
@@ -49,7 +51,7 @@ func (s *PaymentService) CreateOrder(ctx context.Context, req CreateOrderRequest
 	if !cfg.Enabled {
 		return nil, infraerrors.Forbidden("PAYMENT_DISABLED", "payment system is disabled")
 	}
-	plan, err := s.validateOrderInput(ctx, req, cfg)
+	plan, pkg, err := s.validateOrderInput(ctx, req, cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -101,15 +103,24 @@ func (s *PaymentService) CreateOrder(ctx context.Context, req CreateOrderRequest
 	orderAmount := req.Amount
 	limitAmount := req.Amount
 	bonusAmount := 0.0
+	discount := resolvedPaymentDiscount{}
+	if req.OrderType == payment.OrderTypeBalance {
+		discount = s.resolveInviteDiscount(ctx, req.UserID, cfg)
+	}
 	if plan != nil {
 		orderAmount = plan.Price
 		limitAmount = plan.Price
 	} else if req.OrderType == payment.OrderTypeBalance {
-		// 阈值按支付金额命中。赠金模式：到账 = 基数 + 赠送；折扣模式：到账 = 基数，实付基数按折扣减少。
-		quote := quoteRechargeBonus(cfg, req.Amount, methodCurrency)
-		limitAmount = quote.PayBase
-		bonusAmount = quote.Bonus
-		orderAmount = quote.Credited
+		if pkg != nil {
+			limitAmount = pkg.Price
+			orderAmount = pkg.CreditAmount
+		} else {
+			quote := quoteRechargeBonus(cfg, req.Amount, methodCurrency)
+			limitAmount = quote.PayBase
+			bonusAmount = quote.Bonus
+			orderAmount = quote.Credited
+		}
+		limitAmount = applyPaymentDiscount(limitAmount, discount.Percent)
 	}
 	if req.CouponID != 0 {
 		if req.CouponID < 0 || req.OrderType != payment.OrderTypeBalance {
@@ -183,6 +194,10 @@ func (s *PaymentService) CreateOrder(ctx context.Context, req CreateOrderRequest
 		return nil, err
 	}
 	if oauthResp != nil {
+		oauthResp.Amount = orderAmount
+		oauthResp.BonusAmount = bonusAmount
+		oauthResp.DiscountRate = discount.Percent
+		oauthResp.PackageID = req.PackageID
 		return oauthResp, nil
 	}
 	if sel.ProviderKey == payment.TypeBinancePay {
@@ -197,7 +212,7 @@ func (s *PaymentService) CreateOrder(ctx context.Context, req CreateOrderRequest
 			return nil, err
 		}
 	}
-	order, err := s.createOrderInTx(ctx, req, user, plan, cfg, orderAmount, limitAmount, feeRate, payAmount, bonusAmount, sel)
+	order, err := s.createOrderInTx(ctx, req, user, plan, pkg, cfg, orderAmount, limitAmount, feeRate, payAmount, bonusAmount, sel)
 	if err != nil {
 		return nil, err
 	}
@@ -207,7 +222,7 @@ func (s *PaymentService) CreateOrder(ctx context.Context, req CreateOrderRequest
 	if req.PaymentType == payment.TypeOKXPay && order.PayURL != nil && *order.PayURL != "" {
 		return resumedOKXOrder(order), nil
 	}
-	resp, err := s.invokeProvider(ctx, order, req, cfg, limitAmount, payAmountStr, payAmount, plan, sel)
+	resp, err := s.invokeProvider(ctx, order, req, cfg, limitAmount, payAmountStr, payAmount, plan, pkg, discount, sel)
 	if err != nil {
 		if req.CouponID > 0 {
 			if releaseErr := s.releaseFailedOrderCoupon(ctx, order.ID); releaseErr != nil {
@@ -230,26 +245,33 @@ func (s *PaymentService) CreateOrder(ctx context.Context, req CreateOrderRequest
 	return resp, nil
 }
 
-func (s *PaymentService) validateOrderInput(ctx context.Context, req CreateOrderRequest, cfg *PaymentConfig) (*dbent.SubscriptionPlan, error) {
-	// 订单类型必须走白名单：未知类型会跳过充值开关与倍率计算，履约时却仍按余额到账。
+func (s *PaymentService) validateOrderInput(ctx context.Context, req CreateOrderRequest, cfg *PaymentConfig) (*dbent.SubscriptionPlan, *BalanceRechargePackage, error) {
 	switch req.OrderType {
 	case payment.OrderTypeBalance:
 		if cfg.BalanceDisabled {
-			return nil, infraerrors.Forbidden("BALANCE_PAYMENT_DISABLED", "balance recharge has been disabled")
+			return nil, nil, infraerrors.Forbidden("BALANCE_PAYMENT_DISABLED", "balance recharge has been disabled")
 		}
 	case payment.OrderTypeSubscription:
-		return s.validateSubOrder(ctx, req)
+		plan, err := s.validateSubOrder(ctx, req)
+		return plan, nil, err
 	default:
-		return nil, infraerrors.BadRequest("INVALID_ORDER_TYPE", "unsupported order type")
+		return nil, nil, infraerrors.BadRequest("INVALID_ORDER_TYPE", "unsupported order type")
+	}
+	if req.PackageID != "" {
+		pkg := findBalanceRechargePackage(cfg.BalanceRechargePackages, req.PackageID)
+		if pkg == nil {
+			return nil, nil, infraerrors.NotFound("PACKAGE_NOT_AVAILABLE", "recharge package not found or not for sale")
+		}
+		return nil, pkg, nil
 	}
 	if math.IsNaN(req.Amount) || math.IsInf(req.Amount, 0) || req.Amount <= 0 {
-		return nil, infraerrors.BadRequest("INVALID_AMOUNT", "amount must be a positive number")
+		return nil, nil, infraerrors.BadRequest("INVALID_AMOUNT", "amount must be a positive number")
 	}
 	if (cfg.MinAmount > 0 && req.Amount < cfg.MinAmount) || (cfg.MaxAmount > 0 && req.Amount > cfg.MaxAmount) {
-		return nil, infraerrors.BadRequest("INVALID_AMOUNT", "amount out of range").
+		return nil, nil, infraerrors.BadRequest("INVALID_AMOUNT", "amount out of range").
 			WithMetadata(map[string]string{"min": fmt.Sprintf("%.2f", cfg.MinAmount), "max": fmt.Sprintf("%.2f", cfg.MaxAmount)})
 	}
-	return nil, nil
+	return nil, nil, nil
 }
 
 func (s *PaymentService) validateSubOrder(ctx context.Context, req CreateOrderRequest) (*dbent.SubscriptionPlan, error) {
@@ -270,7 +292,113 @@ func (s *PaymentService) validateSubOrder(ctx context.Context, req CreateOrderRe
 	return plan, nil
 }
 
-func (s *PaymentService) createOrderInTx(ctx context.Context, req CreateOrderRequest, user *User, plan *dbent.SubscriptionPlan, cfg *PaymentConfig, orderAmount, limitAmount, feeRate, payAmount, bonusAmount float64, sel *payment.InstanceSelection) (*dbent.PaymentOrder, error) {
+type resolvedPaymentDiscount struct {
+	Percent   float64
+	InviterID int64
+	Reason    string
+}
+
+func (s *PaymentService) resolveInviteDiscount(ctx context.Context, userID int64, cfg *PaymentConfig) resolvedPaymentDiscount {
+	if s == nil || s.entClient == nil || cfg == nil || !cfg.InviteDiscount.Enabled {
+		return resolvedPaymentDiscount{}
+	}
+	discountPercent := normalizePaymentDiscountPercent(cfg.InviteDiscount.Percent)
+	if discountPercent <= 0 {
+		return resolvedPaymentDiscount{}
+	}
+	inviterID, ok := s.lookupPaymentInviterID(ctx, userID)
+	if !ok || inviterID <= 0 {
+		return resolvedPaymentDiscount{}
+	}
+	if cfg.InviteDiscount.GroupOnly && !s.paymentInviterMatchesGroupSource(ctx, inviterID, cfg.InviteDiscount.GroupSource) {
+		return resolvedPaymentDiscount{}
+	}
+	return resolvedPaymentDiscount{
+		Percent:   discountPercent,
+		InviterID: inviterID,
+		Reason:    "affiliate_inviter",
+	}
+}
+
+func (s *PaymentService) InviteDiscountApplicable(ctx context.Context, userID int64, cfg *PaymentConfig) bool {
+	return s.resolveInviteDiscount(ctx, userID, cfg).Percent > 0
+}
+
+func (s *PaymentService) lookupPaymentInviterID(ctx context.Context, userID int64) (int64, bool) {
+	rows, err := s.entClient.QueryContext(ctx, `
+SELECT inviter_id
+FROM user_affiliates
+WHERE user_id = $1
+  AND inviter_id IS NOT NULL
+LIMIT 1`, userID)
+	if err != nil {
+		slog.Warn("lookup payment inviter failed", "userID", userID, "error", err)
+		return 0, false
+	}
+	defer func() { _ = rows.Close() }()
+
+	var inviter sql.NullInt64
+	if rows.Next() {
+		if err := rows.Scan(&inviter); err != nil {
+			slog.Warn("scan payment inviter failed", "userID", userID, "error", err)
+			return 0, false
+		}
+	}
+	if err := rows.Close(); err != nil {
+		slog.Warn("close payment inviter rows failed", "userID", userID, "error", err)
+		return 0, false
+	}
+	return inviter.Int64, inviter.Valid && inviter.Int64 > 0
+}
+
+func (s *PaymentService) paymentInviterMatchesGroupSource(ctx context.Context, inviterID int64, source string) bool {
+	source = strings.TrimSpace(source)
+	if source == "" {
+		return false
+	}
+	rows, err := s.entClient.QueryContext(ctx, `
+SELECT EXISTS (
+  SELECT 1
+  FROM payment_invite_discount_inviter_users p
+  JOIN users u ON u.id = p.user_id
+  WHERE p.user_id = $1
+    AND p.source = $2
+    AND u.deleted_at IS NULL
+    AND u.status = 'active'
+)`, inviterID, source)
+	if err != nil {
+		slog.Warn("lookup payment inviter group source failed", "inviterID", inviterID, "error", err)
+		return false
+	}
+	defer func() { _ = rows.Close() }()
+	var ok bool
+	if rows.Next() {
+		if err := rows.Scan(&ok); err != nil {
+			slog.Warn("scan payment inviter group source failed", "inviterID", inviterID, "error", err)
+			return false
+		}
+	}
+	if err := rows.Close(); err != nil {
+		slog.Warn("close payment inviter group source rows failed", "inviterID", inviterID, "error", err)
+		return false
+	}
+	return ok
+}
+
+func applyPaymentDiscount(amount float64, discountPercent float64) float64 {
+	discountPercent = normalizePaymentDiscountPercent(discountPercent)
+	if amount <= 0 || discountPercent <= 0 {
+		return amount
+	}
+	return decimal.NewFromFloat(amount).
+		Mul(decimal.NewFromFloat(100 - discountPercent)).
+		Div(decimal.NewFromInt(100)).
+		Round(2).
+		InexactFloat64()
+}
+
+
+func (s *PaymentService) createOrderInTx(ctx context.Context, req CreateOrderRequest, user *User, plan *dbent.SubscriptionPlan, pkg *BalanceRechargePackage, cfg *PaymentConfig, orderAmount, limitAmount, feeRate, payAmount, bonusAmount float64, sel *payment.InstanceSelection) (*dbent.PaymentOrder, error) {
 	tx, err := s.entClient.Tx(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("begin transaction: %w", err)
@@ -355,7 +483,7 @@ func (s *PaymentService) createOrderInTx(ctx context.Context, req CreateOrderReq
 	if err != nil {
 		return nil, err
 	}
-	providerSnapshot := buildPaymentOrderProviderSnapshot(sel, req)
+	providerSnapshot := addRechargePackageToPaymentOrderSnapshot(buildPaymentOrderProviderSnapshot(sel, req), pkg)
 	if req.CouponID > 0 {
 		if providerSnapshot == nil {
 			providerSnapshot = map[string]any{}
@@ -650,7 +778,7 @@ func (s *PaymentService) usesOfficialWxpayVisibleMethod(ctx context.Context) boo
 	return inst.ProviderKey == payment.TypeWxpay
 }
 
-func (s *PaymentService) invokeProvider(ctx context.Context, order *dbent.PaymentOrder, req CreateOrderRequest, cfg *PaymentConfig, limitAmount float64, payAmountStr string, payAmount float64, plan *dbent.SubscriptionPlan, sel *payment.InstanceSelection) (*CreateOrderResponse, error) {
+func (s *PaymentService) invokeProvider(ctx context.Context, order *dbent.PaymentOrder, req CreateOrderRequest, cfg *PaymentConfig, limitAmount float64, payAmountStr string, payAmount float64, plan *dbent.SubscriptionPlan, pkg *BalanceRechargePackage, discount resolvedPaymentDiscount, sel *payment.InstanceSelection) (*CreateOrderResponse, error) {
 	prov, err := provider.CreateProvider(sel.ProviderKey, sel.InstanceID, sel.Config)
 	if err != nil {
 		slog.Error("[PaymentService] CreateProvider failed", "provider", sel.ProviderKey, "instance", sel.InstanceID, "error", err)
@@ -666,7 +794,7 @@ func (s *PaymentService) invokeProvider(ctx context.Context, order *dbent.Paymen
 		return nil, infraerrors.ServiceUnavailable("PAYMENT_PROVIDER_MISCONFIGURED", "provider_misconfigured").
 			WithMetadata(map[string]string{"provider": sel.ProviderKey, "instance_id": sel.InstanceID})
 	}
-	subject := s.buildPaymentSubject(plan, limitAmount, cfg, sel)
+	subject := s.buildPaymentSubject(plan, pkg, limitAmount, cfg, sel)
 	outTradeNo := order.OutTradeNo
 	canonicalReturnURL, err := CanonicalizeReturnURL(req.ReturnURL, req.SrcHost, req.SrcURL)
 	if err != nil {
@@ -737,7 +865,7 @@ func (s *PaymentService) invokeProvider(ctx context.Context, order *dbent.Paymen
 	if resultType == "" {
 		resultType = payment.CreatePaymentResultOrderCreated
 	}
-	resp := buildCreateOrderResponse(order, req, payAmount, sel, pr, resultType)
+	resp := buildCreateOrderResponse(order, req, payAmount, discount.Percent, sel, pr, resultType)
 	resp.ResumeToken = resumeToken
 	resp.AlipayMobilePrecreateDeepLink = providerReq.AlipayMobilePrecreate && strings.TrimSpace(pr.QRCode) != ""
 	return resp, nil
@@ -789,11 +917,18 @@ func selectedInstanceSupportedTypes(sel *payment.InstanceSelection) string {
 	return sel.SupportedTypes
 }
 
-func (s *PaymentService) buildPaymentSubject(plan *dbent.SubscriptionPlan, limitAmount float64, cfg *PaymentConfig, sel *payment.InstanceSelection) string {
+func (s *PaymentService) buildPaymentSubject(plan *dbent.SubscriptionPlan, pkg *BalanceRechargePackage, limitAmount float64, cfg *PaymentConfig, sel *payment.InstanceSelection) string {
 	if plan != nil {
 		productName := plan.ProductName
 		if productName == "" {
 			productName = "Sub2API Subscription " + plan.Name
+		}
+		return applyPaymentProductNameAffix(productName, cfg)
+	}
+	if pkg != nil {
+		productName := pkg.ProductName
+		if productName == "" {
+			productName = "Sub2API " + pkg.Name
 		}
 		return applyPaymentProductNameAffix(productName, cfg)
 	}
@@ -990,13 +1125,15 @@ func classifyCreatePaymentError(req CreateOrderRequest, providerKey string, err 
 	return infraerrors.ServiceUnavailable("PAYMENT_GATEWAY_ERROR", fmt.Sprintf("payment gateway error: %s", err.Error()))
 }
 
-func buildCreateOrderResponse(order *dbent.PaymentOrder, req CreateOrderRequest, payAmount float64, sel *payment.InstanceSelection, pr *payment.CreatePaymentResponse, resultType payment.CreatePaymentResultType) *CreateOrderResponse {
+func buildCreateOrderResponse(order *dbent.PaymentOrder, req CreateOrderRequest, payAmount float64, discountRate float64, sel *payment.InstanceSelection, pr *payment.CreatePaymentResponse, resultType payment.CreatePaymentResultType) *CreateOrderResponse {
 	return &CreateOrderResponse{
 		PaymentSubtype: PaymentOrderSubtype(order),
 		OrderID:        order.ID,
 		Amount:         order.Amount,
 		PayAmount:      payAmount,
 		FeeRate:        order.FeeRate,
+		DiscountRate:   discountRate,
+		PackageID:      req.PackageID,
 		BonusAmount:    order.BonusAmount,
 		Status:         OrderStatusPending,
 		ResultType:     resultType,
@@ -1035,6 +1172,9 @@ func buildWeChatPaymentOAuthStartURL(req CreateOrderRequest, scope string) (stri
 	}
 	if req.PlanID > 0 {
 		q.Set("plan_id", strconv.FormatInt(req.PlanID, 10))
+	}
+	if req.PackageID != "" {
+		q.Set("package_id", req.PackageID)
 	}
 	if renewalMode := strings.TrimSpace(req.RenewalMode); renewalMode != "" {
 		q.Set("renewal_mode", renewalMode)
@@ -1165,3 +1305,24 @@ func (s *PaymentService) AdminListOrders(ctx context.Context, userID int64, p Or
 	}
 	return orders, total, nil
 }
+
+func addRechargePackageToPaymentOrderSnapshot(snapshot map[string]any, pkg *BalanceRechargePackage) map[string]any {
+	if pkg == nil {
+		return snapshot
+	}
+	if snapshot == nil {
+		snapshot = map[string]any{"schema_version": 2}
+	}
+	snapshot["recharge_package"] = map[string]any{
+		"id":                     pkg.ID,
+		"name":                   pkg.Name,
+		"product_name":           pkg.ProductName,
+		"credit_amount":          pkg.CreditAmount,
+		"validity_hours":         pkg.ValidityHours,
+		"validity_days":          pkg.ValidityDays,
+		"validity_months":        pkg.ValidityMonths,
+		"validity_business_days": pkg.ValidityBusinessDays,
+	}
+	return snapshot
+}
+

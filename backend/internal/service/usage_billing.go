@@ -28,6 +28,7 @@ type UsageBillingCommand struct {
 
 	UserID              int64
 	AccountID           int64
+	GroupID             *int64
 	SubscriptionID      *int64
 	AccountType         string
 	Model               string
@@ -193,7 +194,7 @@ type UsageBillingApplyResult struct {
 	APIKeyQuotaExhausted bool
 	PlatformQuotaApplied bool               // durable SQL effect; do not replay legacy cache/DB increments
 	NewBalance           *float64           // post-deduction balance (nil = no balance deduction)
-	BalanceOverdrafted   bool               // true when the sufficient-balance guard missed and debt was still recorded
+	BalanceOverdrafted   bool
 	QuotaState           *AccountQuotaState // post-increment quota state (nil = no quota increment)
 }
 

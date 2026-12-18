@@ -1285,6 +1285,22 @@ func TestAnthropicToResponses_OutputConfigMax(t *testing.T) {
 	assert.Equal(t, "auto", resp.Reasoning.Summary)
 }
 
+func TestAnthropicToResponses_OutputConfigMaxForGPT56(t *testing.T) {
+	// GPT-5.6 supports reasoning.effort="max" directly.
+	req := &AnthropicRequest{
+		Model:        "gpt-5.6-sol",
+		MaxTokens:    1024,
+		Messages:     []AnthropicMessage{{Role: "user", Content: json.RawMessage(`"Hello"`)}},
+		OutputConfig: &AnthropicOutputConfig{Effort: "max"},
+	}
+
+	resp, err := AnthropicToResponses(req)
+	require.NoError(t, err)
+	require.NotNil(t, resp.Reasoning)
+	assert.Equal(t, "max", resp.Reasoning.Effort)
+	assert.Equal(t, "auto", resp.Reasoning.Summary)
+}
+
 func TestAnthropicToResponses_NoOutputConfig(t *testing.T) {
 	// No output_config → default medium regardless of thinking.type.
 	req := &AnthropicRequest{

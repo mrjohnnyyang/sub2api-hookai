@@ -1141,29 +1141,26 @@ describe("admin SettingsView payment visible method controls", () => {
     expect(updateSettings).not.toHaveBeenCalled();
   });
 
-  it("keeps tab badges in the normal tab flow so dismissing one reserves no space", async () => {
+  it("renders compact corner tab badges without squeezing tab labels", async () => {
     const wrapper = mountView();
     await flushPromises();
-    const tabBadge = (tab: string) => wrapper.find(`#settings-tab-${tab} + [data-testid="new-feature-badge"]`);
-    const tabBar = wrapper.get(".settings-tabs").element;
+    const tabItem = (tab: string) => wrapper.get(`#settings-tab-${tab}`).element.parentElement!;
+    const tabBadge = (tab: string) => wrapper.findAll('[data-testid="new-feature-badge"]').find((b) => tabItem(tab).contains(b.element));
 
-    expect(["features", "gateway", "payment", "email"].filter((tab) => tabBadge(tab).exists())).toHaveLength(4);
-    expect(tabBadge("email").exists()).toBe(true);
-    expect(tabBar.querySelector("[style]")).toBeNull();
-    expect(tabBar.querySelector(".absolute")).toBeNull();
+    expect(["features", "gateway", "payment", "email"].filter((tab) => !!tabBadge(tab))).toHaveLength(4);
+    expect(tabBadge("email")).toBeTruthy();
 
-    await tabBadge("gateway").trigger("click");
+    await tabBadge("gateway")!.trigger("click");
     await flushPromises();
 
-    // The five gateway notices each occupy their own place in tab flow.
+    // Dismissing all five stacked gateway notices removes the corner dot completely.
     for (let remaining = 4; remaining > 0; remaining--) {
-      expect(tabBadge("gateway").exists()).toBe(true);
-      await tabBadge("gateway").trigger("click");
+      expect(tabBadge("gateway")).toBeTruthy();
+      await tabBadge("gateway")!.trigger("click");
       await flushPromises();
     }
-    expect(tabBadge("gateway").exists()).toBe(false);
-    expect(tabBadge("payment").exists()).toBe(true);
-    expect(tabBar.querySelector("[style]")).toBeNull();
+    expect(tabBadge("gateway")).toBeUndefined();
+    expect(tabBadge("payment")).toBeTruthy();
   });
 
   it("dismisses the gateway notice across the tab and both routing controls without dismissing protocol settings", async () => {

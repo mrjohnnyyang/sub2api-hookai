@@ -586,6 +586,51 @@ func TestGetModelPricing_Gpt54UsesStaticFallbackWhenRemoteMissing(t *testing.T) 
 	require.Zero(t, got.LongContextInputTokenThreshold)
 }
 
+func TestGetModelPricing_Gpt56AliasUsesSolWhenRemoteAvailable(t *testing.T) {
+	solPricing := &LiteLLMModelPricing{InputCostPerToken: 5e-6}
+	svc := &PricingService{
+		pricingData: map[string]*LiteLLMModelPricing{
+			"gpt-5.6-sol": solPricing,
+		},
+	}
+
+	got := svc.GetModelPricing("gpt-5.6")
+	require.Same(t, solPricing, got)
+}
+
+func TestGetModelPricing_Gpt56ReasoningSuffixUsesVariantRemotePricing(t *testing.T) {
+	solPricing := &LiteLLMModelPricing{InputCostPerToken: 5e-6}
+	terraPricing := &LiteLLMModelPricing{InputCostPerToken: 3e-6}
+	lunaPricing := &LiteLLMModelPricing{InputCostPerToken: 1e-6}
+	svc := &PricingService{
+		pricingData: map[string]*LiteLLMModelPricing{
+			"gpt-5.6-sol":   solPricing,
+			"gpt-5.6-terra": terraPricing,
+			"gpt-5.6-luna":  lunaPricing,
+		},
+	}
+
+	require.Same(t, solPricing, svc.GetModelPricing("gpt-5.6-max"))
+	require.Same(t, terraPricing, svc.GetModelPricing("gpt-5.6-terra-max"))
+	require.Same(t, lunaPricing, svc.GetModelPricing("gpt-5.6-luna-high"))
+}
+
+func TestGetModelPricing_Gpt56UsesStaticFallbackWhenRemoteMissing(t *testing.T) {
+	svc := &PricingService{
+		pricingData: map[string]*LiteLLMModelPricing{},
+	}
+
+	got := svc.GetModelPricing("gpt-5.6-terra")
+	require.NotNil(t, got)
+	require.InDelta(t, 2e-6, got.InputCostPerToken, 1e-12)
+	require.InDelta(t, 1.2e-5, got.OutputCostPerToken, 1e-12)
+	require.InDelta(t, 2.5e-6, got.CacheCreationInputTokenCost, 1e-12)
+	require.InDelta(t, 2e-7, got.CacheReadInputTokenCost, 1e-12)
+	require.Equal(t, 272000, got.LongContextInputTokenThreshold)
+	require.InDelta(t, 2.0, got.LongContextInputCostMultiplier, 1e-12)
+	require.InDelta(t, 1.5, got.LongContextOutputCostMultiplier, 1e-12)
+}
+
 func TestGetModelPricing_OpenAICompactAliasUsesStaticFallback(t *testing.T) {
 	svc := &PricingService{
 		pricingData: map[string]*LiteLLMModelPricing{

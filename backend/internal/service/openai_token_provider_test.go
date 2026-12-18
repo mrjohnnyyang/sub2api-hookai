@@ -478,8 +478,40 @@ func TestOpenAITokenProvider_MissingAccessToken(t *testing.T) {
 
 	token, err := provider.GetAccessToken(context.Background(), account)
 	require.Error(t, err)
-	require.Contains(t, err.Error(), "access_token not found")
+	require.Contains(t, err.Error(), "access_token and refresh_token are missing")
 	require.Empty(t, token)
+}
+
+func TestOpenAITokenProvider_MissingAccessTokenForcesRefresh(t *testing.T) {
+	cache := newOpenAITokenCacheStub()
+	expiresAt := time.Now().Add(24 * time.Hour).Format(time.RFC3339)
+	account := &Account{
+		ID:       1091,
+		Platform: PlatformOpenAI,
+		Type:     AccountTypeOAuth,
+		Credentials: map[string]any{
+			"refresh_token": "refresh-token",
+			"expires_at":    expiresAt,
+		},
+	}
+	repo := &refreshAPIAccountRepo{account: account}
+	executor := &refreshAPIExecutorStub{
+		needsRefresh: true,
+		credentials: map[string]any{
+			"access_token":  "refreshed-token",
+			"refresh_token": "new-refresh-token",
+			"expires_at":    expiresAt,
+		},
+	}
+	refreshAPI := NewOAuthRefreshAPI(repo, cache)
+	provider := NewOpenAITokenProvider(repo, cache, nil)
+	provider.SetRefreshAPI(refreshAPI, executor)
+
+	token, err := provider.GetAccessToken(context.Background(), account)
+
+	require.NoError(t, err)
+	require.Equal(t, "refreshed-token", token)
+	require.Equal(t, 1, executor.refreshCalls)
 }
 
 func TestOpenAITokenProvider_RefreshError(t *testing.T) {
@@ -786,7 +818,7 @@ func TestOpenAITokenProvider_Real_WhitespaceCredentialToken(t *testing.T) {
 	provider := NewOpenAITokenProvider(nil, cache, nil)
 	token, err := provider.GetAccessToken(context.Background(), account)
 	require.Error(t, err)
-	require.Contains(t, err.Error(), "access_token not found")
+	require.Contains(t, err.Error(), "access_token and refresh_token are missing")
 	require.Empty(t, token)
 }
 
@@ -807,7 +839,7 @@ func TestOpenAITokenProvider_Real_NilCredentials(t *testing.T) {
 	provider := NewOpenAITokenProvider(nil, cache, nil)
 	token, err := provider.GetAccessToken(context.Background(), account)
 	require.Error(t, err)
-	require.Contains(t, err.Error(), "access_token not found")
+	require.Contains(t, err.Error(), "access_token and refresh_token are missing")
 	require.Empty(t, token)
 }
 

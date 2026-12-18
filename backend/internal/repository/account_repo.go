@@ -1602,9 +1602,9 @@ func (r *accountRepository) accountListFilteredQuery(platform, accountType, stat
 	}
 	if search != "" {
 		if id, err := strconv.ParseInt(strings.TrimPrefix(strings.TrimSpace(search), "#"), 10, 64); err == nil && id > 0 {
-			q = q.Where(dbaccount.Or(dbaccount.IDEQ(id), dbaccount.NameContainsFold(search)))
+			q = q.Where(dbaccount.Or(dbaccount.IDEQ(id), dbaccount.NameContainsFold(search), dbaccount.NotesContainsFold(search)))
 		} else {
-			q = q.Where(dbaccount.NameContainsFold(search))
+			q = q.Where(dbaccount.Or(dbaccount.NameContainsFold(search), dbaccount.NotesContainsFold(search)))
 		}
 	}
 	if groupID == service.AccountListGroupUngrouped {
@@ -1631,7 +1631,7 @@ func (r *accountRepository) accountListFilteredQuery(platform, accountType, stat
 }
 
 func (r *accountRepository) ListWithFilters(ctx context.Context, params pagination.PaginationParams, platform, accountType, status, search string, groupID int64, privacyMode string) ([]service.Account, *pagination.PaginationResult, error) {
-	q := observerAccountQuery(ctx, r.accountListFilteredQuery(platform, accountType, status, search, groupID, privacyMode))
+	q := applyAccountContextFilters(ctx, observerAccountQuery(ctx, r.accountListFilteredQuery(platform, accountType, status, search, groupID, privacyMode)))
 	// Clone before Count so interceptor-appended predicates (SoftDeleteMixin's
 	// deleted_at IS NULL) don't accumulate on the shared builder and pollute the
 	// subsequent list query. Same pattern used in group_repo/promo_code_repo/user_repo
@@ -1661,7 +1661,7 @@ func (r *accountRepository) ListWithFilters(ctx context.Context, params paginati
 }
 
 func (r *accountRepository) ListAllWithFilters(ctx context.Context, platform, accountType, status, search string, groupID int64, privacyMode string) ([]service.Account, error) {
-	accounts, err := observerAccountQuery(ctx, r.accountListFilteredQuery(platform, accountType, status, search, groupID, privacyMode)).All(ctx)
+	accounts, err := applyAccountContextFilters(ctx, observerAccountQuery(ctx, r.accountListFilteredQuery(platform, accountType, status, search, groupID, privacyMode))).All(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -1719,6 +1719,10 @@ func accountListOrder(params pagination.PaginationParams) []func(*entsql.Selecto
 			s.OrderExpr(entsql.Expr(expression + " " + direction + " NULLS LAST"))
 			s.OrderBy(tieOrder(s.C(dbaccount.FieldID)))
 		}}
+	}
+
+	if sortBy == "codex_5h_used_percent" || sortBy == "codex_7d_used_percent" {
+		return accountCodexUsageOrder(sortBy, sortOrder)
 	}
 
 	field := dbaccount.FieldName

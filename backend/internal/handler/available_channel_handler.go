@@ -2,6 +2,7 @@ package handler
 
 import (
 	"sort"
+	"strings"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
@@ -9,6 +10,25 @@ import (
 
 	"github.com/gin-gonic/gin"
 )
+
+const publicModelHubSellingPriceMultiplier = 0.09
+
+var publicModelHubModelOrder = []string{
+	"gpt-5.5",
+	"gpt-5.4",
+	"gpt-image-2",
+	"codex-auto-review",
+	"gpt-4.1-mini",
+	"gpt-4o-mini",
+}
+
+var publicModelHubModelRank = func() map[string]int {
+	out := make(map[string]int, len(publicModelHubModelOrder))
+	for i, name := range publicModelHubModelOrder {
+		out[strings.ToLower(name)] = i
+	}
+	return out
+}()
 
 // AvailableChannelHandler 处理用户侧「可用渠道」查询。
 //
@@ -104,9 +124,10 @@ type userPricingIntervalDTO struct {
 
 // userSupportedModel 用户可见的支持模型条目。
 type userSupportedModel struct {
-	Name     string                     `json:"name"`
-	Platform string                     `json:"platform"`
-	Pricing  *userSupportedModelPricing `json:"pricing"`
+	Name          string                     `json:"name"`
+	Platform      string                     `json:"platform"`
+	ContextWindow int                        `json:"context_window,omitempty"`
+	Pricing       *userSupportedModelPricing `json:"pricing"`
 }
 
 // userChannelPlatformSection 单渠道内某个平台的子视图：用户可见的分组 + 该平台
@@ -185,6 +206,111 @@ func (h *AvailableChannelHandler) List(c *gin.Context) {
 	response.Success(c, out)
 }
 
+// PublicModelHub 列出公开模型广场所需的模型、分组与定价信息。
+// GET /api/v1/channels/public/model-hub
+func (h *AvailableChannelHandler) PublicModelHub(c *gin.Context) {
+	channels, err := h.channelService.ListAvailable(c.Request.Context())
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+
+	response.Success(c, buildPublicAvailableChannelsLocalized(channels, c.GetHeader("Accept-Language")))
+}
+
+func buildPublicAvailableChannels(channels []service.AvailableChannel) []userAvailableChannel {
+	return buildPublicAvailableChannelsLocalized(channels, "")
+}
+
+func buildPublicAvailableChannelsLocalized(channels []service.AvailableChannel, acceptLanguage string) []userAvailableChannel {
+	out := make([]userAvailableChannel, 0, len(channels))
+	for _, ch := range channels {
+		if ch.Status != service.StatusActive {
+			continue
+		}
+		groups := toUserAvailableGroups(ch.Groups)
+		if acceptLanguage != "" {
+			localizeUserAvailableGroups(groups, acceptLanguage)
+		}
+		sections := buildPublicModelHubSections(buildPlatformSections(ch, groups))
+		if len(sections) == 0 {
+			continue
+		}
+		out = append(out, userAvailableChannel{
+			Name:        ch.Name,
+			Description: ch.Description,
+			Platforms:   sections,
+		})
+	}
+	return out
+}
+
+func buildPublicModelHubSections(sections []userChannelPlatformSection) []userChannelPlatformSection {
+	out := make([]userChannelPlatformSection, 0, len(sections))
+	for _, section := range sections {
+		models := make([]userSupportedModel, 0, len(section.SupportedModels))
+		for _, model := range section.SupportedModels {
+			if _, ok := publicModelHubModelRank[strings.ToLower(model.Name)]; !ok {
+				continue
+			}
+			model.Pricing = scaleUserPricing(model.Pricing, publicModelHubSellingPriceMultiplier)
+			models = append(models, model)
+		}
+		if len(models) == 0 {
+			continue
+		}
+		sort.SliceStable(models, func(i, j int) bool {
+			left := publicModelHubRank(models[i].Name)
+			right := publicModelHubRank(models[j].Name)
+			if left != right {
+				return left < right
+			}
+			return strings.ToLower(models[i].Name) < strings.ToLower(models[j].Name)
+		})
+		section.SupportedModels = models
+		out = append(out, section)
+	}
+	return out
+}
+
+func publicModelHubRank(name string) int {
+	if rank, ok := publicModelHubModelRank[strings.ToLower(name)]; ok {
+		return rank
+	}
+	return len(publicModelHubModelOrder)
+}
+
+func scaleUserPricing(p *userSupportedModelPricing, multiplier float64) *userSupportedModelPricing {
+	if p == nil {
+		return nil
+	}
+	out := *p
+	out.InputPrice = scaleFloatPtr(p.InputPrice, multiplier)
+	out.OutputPrice = scaleFloatPtr(p.OutputPrice, multiplier)
+	out.CacheWritePrice = scaleFloatPtr(p.CacheWritePrice, multiplier)
+	out.CacheReadPrice = scaleFloatPtr(p.CacheReadPrice, multiplier)
+	out.ImageOutputPrice = scaleFloatPtr(p.ImageOutputPrice, multiplier)
+	out.PerRequestPrice = scaleFloatPtr(p.PerRequestPrice, multiplier)
+	out.Intervals = make([]userPricingIntervalDTO, len(p.Intervals))
+	for i, iv := range p.Intervals {
+		out.Intervals[i] = iv
+		out.Intervals[i].InputPrice = scaleFloatPtr(iv.InputPrice, multiplier)
+		out.Intervals[i].OutputPrice = scaleFloatPtr(iv.OutputPrice, multiplier)
+		out.Intervals[i].CacheWritePrice = scaleFloatPtr(iv.CacheWritePrice, multiplier)
+		out.Intervals[i].CacheReadPrice = scaleFloatPtr(iv.CacheReadPrice, multiplier)
+		out.Intervals[i].PerRequestPrice = scaleFloatPtr(iv.PerRequestPrice, multiplier)
+	}
+	return &out
+}
+
+func scaleFloatPtr(v *float64, multiplier float64) *float64 {
+	if v == nil {
+		return nil
+	}
+	out := *v * multiplier
+	return &out
+}
+
 // localizeUserAvailableGroups 把分组名称就地换成请求首选语言的版本。
 func localizeUserAvailableGroups(groups []userAvailableGroup, acceptLanguage string) {
 	for i := range groups {
@@ -256,6 +382,21 @@ func buildPlatformSections(
 	return sections
 }
 
+func toUserAvailableGroups(groups []service.AvailableGroupRef) []userAvailableGroup {
+	out := make([]userAvailableGroup, 0, len(groups))
+	for _, g := range groups {
+		out = append(out, userAvailableGroup{
+			ID:               g.ID,
+			Name:             g.Name,
+			Platform:         g.Platform,
+			SubscriptionType: g.SubscriptionType,
+			RateMultiplier:   g.RateMultiplier,
+			IsExclusive:      g.IsExclusive,
+		})
+	}
+	return out
+}
+
 // filterUserVisibleGroups 仅保留用户可访问的分组。
 func filterUserVisibleGroups(
 	groups []service.AvailableGroupRef,
@@ -299,9 +440,10 @@ func toUserSupportedModels(
 			}
 		}
 		out = append(out, userSupportedModel{
-			Name:     m.Name,
-			Platform: m.Platform,
-			Pricing:  toUserPricing(m.Pricing),
+			Name:          m.Name,
+			Platform:      m.Platform,
+			ContextWindow: m.ContextWindow,
+			Pricing:       toUserPricing(m.Pricing),
 		})
 	}
 	return out
