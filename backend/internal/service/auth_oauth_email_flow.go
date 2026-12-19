@@ -184,6 +184,7 @@ func (s *AuthService) RegisterOAuthEmailAccount(
 			return nil, nil, ErrServiceUnavailable
 		}
 	}
+	s.postAuthUserBootstrap(ctx, user, signupSource, false, SignupRiskContext{})
 
 	tokenPair, err := s.GenerateTokenPair(ctx, user, "")
 	if err != nil {
@@ -277,6 +278,7 @@ func (s *AuthService) RegisterVerifiedOAuthEmailAccount(
 			return nil, nil, ErrServiceUnavailable
 		}
 	}
+	s.postAuthUserBootstrap(ctx, user, signupSource, false, SignupRiskContext{})
 
 	tokenPair, err := s.GenerateTokenPair(ctx, user, "")
 	if err != nil {
@@ -311,6 +313,7 @@ func (s *AuthService) FinalizeOAuthEmailAccount(
 	}
 
 	s.updateOAuthSignupSource(ctx, user.ID, signupSource)
+	s.grantSignupBonus(ctx, user, signupSource, SignupRiskContext{})
 	grantPlan := s.resolveSignupGrantPlan(ctx, signupSource)
 	s.assignSubscriptions(ctx, user.ID, grantPlan.Subscriptions, "auto assigned by signup defaults")
 	// snapshot user × platform quota（fail-open）

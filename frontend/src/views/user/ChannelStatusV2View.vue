@@ -475,6 +475,7 @@
         </div>
       </section>
       </template>
+      <PelicanShowcaseCard />
     </div>
   </AppLayout>
 </template>
@@ -495,6 +496,7 @@ import MetricCell from '@/features/channel-monitor-v2/MetricCell.vue'
 import MonitorRankBadge from '@/features/channel-monitor-v2/MonitorRankBadge.vue'
 import MonitorTrendChart from '@/features/channel-monitor-v2/MonitorTrendChart.vue'
 import RelayPulseMatrix from '@/features/channel-monitor-v2/RelayPulseMatrix.vue'
+import PelicanShowcaseCard from '@/components/user/monitor/PelicanShowcaseCard.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useAppStore } from '@/stores/app'
 import { useChannelMonitorFormat } from '@/composables/useChannelMonitorFormat'

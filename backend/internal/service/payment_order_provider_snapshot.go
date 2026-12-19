@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strconv"
 	"strings"
@@ -18,6 +19,22 @@ type paymentOrderProviderSnapshot struct {
 	MerchantAppID      string
 	MerchantID         string
 	Currency           string
+	RechargePackage    *paymentOrderRechargePackageSnapshot
+}
+
+type paymentOrderRechargePackageSnapshot struct {
+	ID                   string
+	Name                 string
+	ProductName          string
+	CreditAmount         float64
+	ValidityHours        int
+	ValidityDays         int
+	ValidityMonths       int
+	ValidityBusinessDays int
+}
+
+func (s *paymentOrderProviderSnapshot) HasProviderBinding() bool {
+	return s != nil && (s.ProviderInstanceID != "" || s.ProviderKey != "" || s.PaymentMode != "" || s.MerchantAppID != "" || s.MerchantID != "" || s.Currency != "")
 }
 
 func psOrderProviderSnapshot(order *dbent.PaymentOrder) *paymentOrderProviderSnapshot {
@@ -33,6 +50,7 @@ func psOrderProviderSnapshot(order *dbent.PaymentOrder) *paymentOrderProviderSna
 		MerchantAppID:      psSnapshotStringValue(order.ProviderSnapshot["merchant_app_id"]),
 		MerchantID:         psSnapshotStringValue(order.ProviderSnapshot["merchant_id"]),
 		Currency:           psSnapshotStringValue(order.ProviderSnapshot["currency"]),
+		RechargePackage:    psOrderRechargePackageSnapshot(order.ProviderSnapshot["recharge_package"]),
 	}
 	if snapshot.SchemaVersion == 0 &&
 		snapshot.ProviderInstanceID == "" &&
@@ -40,7 +58,37 @@ func psOrderProviderSnapshot(order *dbent.PaymentOrder) *paymentOrderProviderSna
 		snapshot.PaymentMode == "" &&
 		snapshot.MerchantAppID == "" &&
 		snapshot.MerchantID == "" &&
-		snapshot.Currency == "" {
+		snapshot.Currency == "" &&
+		snapshot.RechargePackage == nil {
+		return nil
+	}
+	return snapshot
+}
+
+func psOrderRechargePackageSnapshot(value any) *paymentOrderRechargePackageSnapshot {
+	raw, ok := value.(map[string]any)
+	if !ok || len(raw) == 0 {
+		return nil
+	}
+	snapshot := &paymentOrderRechargePackageSnapshot{
+		ID:                   psSnapshotStringValue(raw["id"]),
+		Name:                 psSnapshotStringValue(raw["name"]),
+		ProductName:          psSnapshotStringValue(raw["product_name"]),
+		CreditAmount:         psSnapshotFloatValue(raw["credit_amount"]),
+		ValidityHours:        psSnapshotIntValue(raw["validity_hours"]),
+		ValidityDays:         psSnapshotIntValue(raw["validity_days"]),
+		ValidityMonths:       psSnapshotIntValue(raw["validity_months"]),
+		ValidityBusinessDays: psSnapshotIntValue(raw["validity_business_days"]),
+	}
+	normalizeWorkdayTimeCardSnapshot(snapshot)
+	if snapshot.ID == "" &&
+		snapshot.Name == "" &&
+		snapshot.ProductName == "" &&
+		snapshot.CreditAmount <= 0 &&
+		snapshot.ValidityHours <= 0 &&
+		snapshot.ValidityDays <= 0 &&
+		snapshot.ValidityMonths <= 0 &&
+		snapshot.ValidityBusinessDays <= 0 {
 		return nil
 	}
 	return snapshot
@@ -71,6 +119,32 @@ func psSnapshotIntValue(value any) int {
 		n, err := strconv.Atoi(strings.TrimSpace(typed))
 		if err == nil {
 			return n
+		}
+	}
+	return 0
+}
+
+func psSnapshotFloatValue(value any) float64 {
+	switch typed := value.(type) {
+	case float64:
+		return typed
+	case float32:
+		return float64(typed)
+	case int:
+		return float64(typed)
+	case int32:
+		return float64(typed)
+	case int64:
+		return float64(typed)
+	case json.Number:
+		f, err := typed.Float64()
+		if err == nil {
+			return f
+		}
+	case string:
+		f, err := strconv.ParseFloat(strings.TrimSpace(typed), 64)
+		if err == nil {
+			return f
 		}
 	}
 	return 0
@@ -135,7 +209,7 @@ func validateProviderSnapshotMetadata(order *dbent.PaymentOrder, providerKey str
 	}
 
 	snapshot := psOrderProviderSnapshot(order)
-	if snapshot == nil {
+	if snapshot == nil || !snapshot.HasProviderBinding() {
 		return nil
 	}
 

@@ -474,6 +474,7 @@ type ChannelUsageFields struct {
 type SupportedModel struct {
 	Name          string               // 用户侧模型名
 	Platform      string               // 所属平台
+	ContextWindow int                  // 上下文窗口 token 数；0 表示未知
 	Pricing       *ChannelModelPricing // 定价详情（nil 表示未配置定价）
 	PricingSource string               // custom / standard / unknown
 	CatalogSource string               // channel / group_models_list / monitoring

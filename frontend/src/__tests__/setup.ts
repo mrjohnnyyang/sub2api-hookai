@@ -3,7 +3,43 @@
  * 提供全局 mock 和测试工具
  */
 import { config } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { defineComponent } from 'vue'
 import { vi } from 'vitest'
+import i18n from '@/i18n'
+
+const TestLayout = defineComponent({
+  name: 'TestLayout',
+  template: '<main><slot /></main>'
+})
+
+vi.mock('@/components/layout/AppLayout.vue', () => ({ default: TestLayout }))
+vi.mock('@/components/layout/AuthLayout.vue', () => ({ default: TestLayout }))
+vi.mock('@/components/common/LocaleSwitcher.vue', () => ({
+  default: defineComponent({ name: 'LocaleSwitcher', template: '<span />' })
+}))
+vi.mock('@/components/common/ImageUpload.vue', () => ({
+  default: defineComponent({
+    name: 'ImageUpload',
+    props: {
+      modelValue: { type: String, default: '' },
+      uploadLabel: { type: String, default: '' },
+      removeLabel: { type: String, default: '' },
+      placeholder: { type: String, default: '' }
+    },
+    template:
+      '<div class="image-upload-stub" :data-model-value="modelValue" :data-upload-label="uploadLabel" :data-remove-label="removeLabel" :data-placeholder="placeholder" />'
+  })
+}))
+vi.mock('@/components/payment/PaymentProviderList.vue', () => ({
+  default: defineComponent({
+    name: 'PaymentProviderList',
+    props: { providers: { type: Array, default: () => [] } },
+    emits: ['toggleField'],
+    template:
+      '<button v-for="provider in providers" :key="provider.id" class="provider-toggle-stub" type="button" @click="$emit(\'toggleField\', provider, \'enabled\')">toggle provider</button>'
+  })
+}))
 
 function createMemoryStorage(): Storage {
   const values = new Map<string, string>()
@@ -41,6 +77,24 @@ if (typeof window !== 'undefined' && typeof window.localStorage.getItem !== 'fun
   Object.defineProperty(window, 'localStorage', {
     configurable: true,
     value: globalThis.localStorage
+  })
+}
+
+const matchMediaMock = vi.fn((query: string) => ({
+  matches: false,
+  media: query,
+  onchange: null,
+  addListener: vi.fn(),
+  removeListener: vi.fn(),
+  addEventListener: vi.fn(),
+  removeEventListener: vi.fn(),
+  dispatchEvent: vi.fn(),
+})) as unknown as typeof window.matchMedia
+
+if (typeof window !== 'undefined' && typeof window.matchMedia === 'undefined') {
+  Object.defineProperty(window, 'matchMedia', {
+    configurable: true,
+    value: matchMediaMock
   })
 }
 
@@ -89,10 +143,31 @@ class MockResizeObserver {
 
 globalThis.ResizeObserver = MockResizeObserver as unknown as typeof ResizeObserver
 
-// Vue Test Utils 全局配置
-config.global.stubs = {
-  // 可以在这里添加全局 stub
+if (typeof HTMLCanvasElement !== 'undefined') {
+  HTMLCanvasElement.prototype.getContext = vi.fn(() => ({
+    clearRect: vi.fn(),
+    createImageData: vi.fn(() => ({ data: [] })),
+    fillRect: vi.fn(),
+    getImageData: vi.fn(() => ({ data: [] })),
+    putImageData: vi.fn(),
+  })) as unknown as HTMLCanvasElement['getContext']
 }
+
+// Vue Test Utils 全局配置
+const pinia = createPinia()
+setActivePinia(pinia)
+
+config.global.stubs = {
+  AppLayout: {
+    template: '<main><slot /></main>'
+  },
+  AuthLayout: {
+    template: '<main><slot /></main>'
+  },
+  LocaleSwitcher: true
+}
+
+config.global.plugins = [pinia, i18n]
 
 // 设置全局测试超时
 vi.setConfig({ testTimeout: 10000 })

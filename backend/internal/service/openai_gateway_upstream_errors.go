@@ -503,7 +503,7 @@ func (s *OpenAIGatewayService) newOpenAIHTTPAccountFailoverError(
 	} else if !isOpenAIOAuthTransientServerStatus(statusCode) && (statusCode != 529 || !failoverErr.RequestScopedTransient) {
 		return failoverErr
 	}
-	failoverErr.preserveOpenAIOAuthBinding()
+	failoverErr.preserveOpenAIOAuthRetryThenSwitch()
 	return failoverErr
 }
 
@@ -511,6 +511,20 @@ func (e *UpstreamFailoverError) preserveOpenAIOAuthBinding() {
 	e.Scope = GatewayFailureScopeRequest
 	e.RequestScopedTransient = true
 	e.RetryableOnSameAccount = true
+}
+
+// preserveOpenAIOAuthRetryThenSwitch retries the same OAuth account at most once
+// to preserve prompt-cache locality on brief blips, then permits cross-account
+// failover (Scope=GatewayFailureScopeProvider -> SameAccountRetryOnly()==false)
+// so a single overloaded shard (e.g. 502/503 "Our servers are currently overloaded")
+// never traps and fails requests while other accounts remain healthy.
+func (e *UpstreamFailoverError) preserveOpenAIOAuthRetryThenSwitch() {
+	e.Scope = GatewayFailureScopeProvider
+	e.RequestScopedTransient = true
+	e.RetryableOnSameAccount = true
+	if e.SameAccountRetryMax <= 0 || e.SameAccountRetryMax > 1 {
+		e.SameAccountRetryMax = 1
+	}
 }
 
 func (s *OpenAIGatewayService) newOpenAIAccountFailoverErrorWithClassificationHeaders(

@@ -39,8 +39,8 @@ Centered: Both horizontally and vertically
 ```
 ┌─────────────────────────────────────────────┐
 │                                             │
-│         🔷 Sub2API                          │
-│    Subscription to API Conversion Platform  │
+│         🔷 芋圆 AI                          │
+│    Anthropic + OpenAI Coding Gateway        │
 │                                             │
 │  ┌─────────────────────────────────────┐   │
 │  │                                     │   │
@@ -133,8 +133,8 @@ Centered: Both horizontally and vertically
 ```
 ┌─────────────────────────────────────────────┐
 │                                             │
-│         🔷 Sub2API                          │
-│    Subscription to API Conversion Platform  │
+│         🔷 芋圆 AI                          │
+│    Anthropic + OpenAI Coding Gateway        │
 │                                             │
 │  ┌─────────────────────────────────────┐   │
 │  │                                     │   │

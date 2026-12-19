@@ -16,7 +16,7 @@ import (
 )
 
 type usageBillingRepository struct {
-	db           *sql.DB
+	db               *sql.DB
 	mergeScope   atomic.Pointer[service.BalanceMergeScope] // hot-reloaded by the settlement consumer
 	admission    billingAdmission
 	stagedLanes  stagedBillingLanes
@@ -455,45 +455,144 @@ func incrementUsageBillingSubscription(ctx context.Context, tx *sql.Tx, subscrip
 }
 
 func deductUsageBillingBalance(ctx context.Context, tx *sql.Tx, userID int64, amount float64) (float64, bool, error) {
-	var newBalance float64
+	var currentBalance float64
 	err := tx.QueryRowContext(ctx, `
-		UPDATE users
-		SET balance = balance - $1,
-			updated_at = NOW()
-		WHERE id = $2 AND deleted_at IS NULL AND balance >= $1
-		RETURNING balance
-	`, amount, userID).Scan(&newBalance)
-	if err == nil {
-		return newBalance, true, nil
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return 0, false, err
-	}
-
-	err = tx.QueryRowContext(ctx, `
-		UPDATE users
-		SET balance = balance - $1,
-			updated_at = NOW()
-		WHERE id = $2 AND deleted_at IS NULL
-		RETURNING balance
-	`, amount, userID).Scan(&newBalance)
+		SELECT balance
+		FROM users
+		WHERE id = $1
+			AND deleted_at IS NULL
+		FOR UPDATE
+	`, userID).Scan(&currentBalance)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, false, service.ErrUserNotFound
 	}
 	if err != nil {
 		return 0, false, err
 	}
-	return newBalance, false, nil
+
+	rows, err := tx.QueryContext(ctx, `
+		SELECT id, remaining_amount
+		FROM user_bonus_credits
+		WHERE user_id = $1
+			AND remaining_amount > 0
+			AND expires_at > NOW()
+			AND (
+				COALESCE((metadata->>'validity_business_days')::int, 0) <= 0
+				OR EXTRACT(ISODOW FROM NOW() AT TIME ZONE 'Asia/Shanghai') BETWEEN 1 AND 5
+			)
+		ORDER BY expires_at ASC, id ASC
+		FOR UPDATE
+	`, userID)
+	if err != nil {
+		return 0, false, err
+	}
+
+	remaining := amount
+	activeBonusTotal := float64(0)
+	type bonusDeduction struct {
+		id     int64
+		amount float64
+	}
+	deductions := make([]bonusDeduction, 0)
+	for rows.Next() {
+		var (
+			id             int64
+			remainingBonus float64
+		)
+		if err := rows.Scan(&id, &remainingBonus); err != nil {
+			_ = rows.Close()
+			return 0, false, err
+		}
+		activeBonusTotal += remainingBonus
+		if remaining <= 0 {
+			continue
+		}
+		deduct := remainingBonus
+		if deduct > remaining {
+			deduct = remaining
+		}
+		if deduct > 0 {
+			deductions = append(deductions, bonusDeduction{id: id, amount: deduct})
+			remaining -= deduct
+		}
+	}
+	if err := rows.Close(); err != nil {
+		return 0, false, err
+	}
+	if err := rows.Err(); err != nil {
+		return 0, false, err
+	}
+	sufficient := currentBalance+activeBonusTotal >= amount
+
+	for _, d := range deductions {
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE user_bonus_credits
+			SET remaining_amount = remaining_amount - $1,
+				updated_at = NOW()
+				WHERE id = $2
+			`, d.amount, d.id); err != nil {
+			return 0, false, err
+		}
+	}
+
+	if remaining > 0 {
+		res, err := tx.ExecContext(ctx, `
+			UPDATE users
+			SET balance = balance - $1,
+				updated_at = NOW()
+			WHERE id = $2
+				AND deleted_at IS NULL
+		`, remaining, userID)
+		if err != nil {
+			return 0, false, err
+		}
+		affected, err := res.RowsAffected()
+		if err != nil {
+			return 0, false, err
+		}
+		if affected == 0 {
+			return 0, false, service.ErrUserNotFound
+		}
+	}
+
+	newBalance, err := getUsageBillingEffectiveBalance(ctx, tx, userID)
+	if err != nil {
+		return 0, false, err
+	}
+	return newBalance, sufficient, nil
+}
+
+
+func getUsageBillingEffectiveBalance(ctx context.Context, tx *sql.Tx, userID int64) (float64, error) {
+	var balance float64
+	err := tx.QueryRowContext(ctx, `
+		SELECT u.balance + COALESCE((
+			SELECT SUM(b.remaining_amount)
+			FROM user_bonus_credits b
+			WHERE b.user_id = u.id
+				AND b.remaining_amount > 0
+				AND b.expires_at > NOW()
+				AND (
+					COALESCE((b.metadata->>'validity_business_days')::int, 0) <= 0
+					OR EXTRACT(ISODOW FROM NOW() AT TIME ZONE 'Asia/Shanghai') BETWEEN 1 AND 5
+				)
+		), 0)
+		FROM users u
+		WHERE u.id = $1
+			AND u.deleted_at IS NULL
+		`, userID).Scan(&balance)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, service.ErrUserNotFound
+	}
+	if err != nil {
+		return 0, err
+	}
+	return balance, nil
 }
 
 func reserveUsageBillingBatchImageBalance(ctx context.Context, tx *sql.Tx, cmd *service.BatchImageBalanceHoldCommand) (*service.BatchImageBalanceHoldResult, error) {
 	if cmd.HoldAmount <= 0 {
 		return &service.BatchImageBalanceHoldResult{}, nil
-	}
-	// Serialize the hold with queued debits and the worker. A fresh statement
-	// snapshot after locking prevents double counting a concurrent settlement.
-	if _, err := tx.ExecContext(ctx, "SELECT id FROM users WHERE id=$1 FOR UPDATE", cmd.UserID); err != nil {
-		return nil, err
 	}
 	var balance, frozen float64
 	err := tx.QueryRowContext(ctx, `
@@ -526,22 +625,6 @@ func captureUsageBillingBatchImageBalance(ctx context.Context, tx *sql.Tx, cmd *
 	}
 	if cmd.ActualAmount-cmd.HoldAmount > 0.00000001 {
 		return nil, service.ErrBatchImageSettlementCostExceedsHold
-	}
-	if cmd.BatchID != "" {
-		held, heldErr := batchImageHoldClaimExists(ctx, tx, service.BatchImageHoldRequestID(cmd.BatchID), cmd.APIKeyID)
-		if heldErr != nil {
-			return nil, heldErr
-		}
-		if !held {
-			return nil, service.ErrUsageBillingRequestConflict
-		}
-		released, relErr := batchImageHoldClaimExists(ctx, tx, service.BatchImageReleaseRequestID(cmd.BatchID), cmd.APIKeyID)
-		if relErr != nil {
-			return nil, relErr
-		}
-		if released {
-			return nil, service.ErrUsageBillingRequestConflict
-		}
 	}
 	var balance, frozen float64
 	err := tx.QueryRowContext(ctx, `
@@ -581,15 +664,6 @@ func releaseUsageBillingBatchImageBalance(ctx context.Context, tx *sql.Tx, cmd *
 	if !held {
 		logger.LegacyPrintf("repository.usage_billing", "[BatchImage] release skipped, hold was never reserved: batch=%s", cmd.BatchID)
 		return &service.BatchImageBalanceHoldResult{}, nil
-	}
-	if cmd.BatchID != "" {
-		captured, capErr := batchImageHoldClaimExists(ctx, tx, service.BatchImageCaptureRequestID(cmd.BatchID), cmd.APIKeyID)
-		if capErr != nil {
-			return nil, capErr
-		}
-		if captured {
-			return nil, service.ErrUsageBillingRequestConflict
-		}
 	}
 	var balance, frozen float64
 	err := tx.QueryRowContext(ctx, `
@@ -673,7 +747,7 @@ const usageBillingAPIKeyQuotaUpdate = `
 				ELSE status
 			END,
 			updated_at = NOW()
-		WHERE id = $2 AND (deleted_at IS NULL OR key LIKE 'app:%')`
+		WHERE id = $2 AND deleted_at IS NULL`
 
 func incrementUsageBillingAPIKeyQuota(ctx context.Context, tx *sql.Tx, apiKeyID int64, amount float64) (bool, error) {
 	var exhausted bool

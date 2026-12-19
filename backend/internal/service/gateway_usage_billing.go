@@ -324,6 +324,7 @@ func buildUsageBillingCommand(requestID string, usageLog *UsageLog, p *postUsage
 		APIKeyID:           p.APIKey.ID,
 		UserID:             p.User.ID,
 		AccountID:          p.Account.ID,
+		GroupID:            p.APIKey.GroupID,
 		AccountType:        p.Account.Type,
 		RequestPayloadHash: strings.TrimSpace(p.RequestPayloadHash),
 	}
@@ -475,6 +476,7 @@ func applyUsageBilling(ctx context.Context, requestID string, usageLog *UsageLog
 			invalidator.InvalidateAuthCacheByKey(finalizeCtx, p.APIKey.Key)
 		}
 	}
+
 
 	finalizePostUsageBilling(finalizeCtx, p, deps, result)
 	return true, nil

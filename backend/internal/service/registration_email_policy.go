@@ -97,6 +97,52 @@ func ParseRegistrationEmailSuffixWhitelist(raw string) []string {
 	return normalized
 }
 
+func parseSignupRiskDomainList(raw string) []string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return []string{}
+	}
+	var items []string
+	if err := json.Unmarshal([]byte(raw), &items); err != nil {
+		return []string{}
+	}
+	return normalizeSignupRiskDomains(items)
+}
+
+func normalizeSignupRiskDomains(raw []string) []string {
+	if len(raw) == 0 {
+		return []string{}
+	}
+	seen := make(map[string]struct{}, len(raw))
+	out := make([]string, 0, len(raw))
+	for _, item := range raw {
+		domain := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(item)), "@")
+		if domain == "" || !isValidRegistrationEmailDomain(domain) {
+			continue
+		}
+		if _, ok := seen[domain]; ok {
+			continue
+		}
+		seen[domain] = struct{}{}
+		out = append(out, domain)
+	}
+	return out
+}
+
+func signupRiskDomainInList(domain string, domains []string) bool {
+	domain = strings.ToLower(strings.TrimSpace(strings.TrimPrefix(domain, "@")))
+	if domain == "" {
+		return false
+	}
+	for _, item := range domains {
+		item = strings.ToLower(strings.TrimSpace(strings.TrimPrefix(item, "@")))
+		if item != "" && domain == item {
+			return true
+		}
+	}
+	return false
+}
+
 func normalizeRegistrationEmailSuffixWhitelist(raw []string, strict bool) ([]string, error) {
 	if len(raw) == 0 {
 		return nil, nil

@@ -6,7 +6,7 @@
     close-on-click-outside
     @close="handleClose"
   >
-    <form id="import-data-form" class="space-y-4" @submit.prevent="handleImport">
+    <form id="import-data-form" class="space-y-4" @submit.prevent="handleImport()">
       <div v-if="authStore.isObserver" class="space-y-2">
         <GroupSelector v-model="groupIDs" :groups="groups" />
         <p class="input-hint">{{ t('admin.users.observerImportHint') }}</p>
@@ -82,9 +82,18 @@
     </form>
 
     <template #footer>
-      <div class="flex justify-end gap-3">
+      <div class="flex flex-wrap justify-end gap-3">
         <button class="btn btn-secondary" type="button" :disabled="importing" @click="handleClose">
           {{ t('common.cancel') }}
+        </button>
+        <button class="btn btn-secondary" type="button" :disabled="importing" @click="handleImport({ targetGroupNames: GPT_PRO_SELF_USE_GROUPS })">
+          {{ importing ? t('admin.accounts.dataImporting') : t('admin.accounts.dataImportToGPTProSelfUse') }}
+        </button>
+        <button class="btn btn-secondary" type="button" :disabled="importing" @click="handleImport({ targetGroupNames: SELF_USE_GROUPS })">
+          {{ importing ? t('admin.accounts.dataImporting') : t('admin.accounts.dataImportToSelfUseGroup') }}
+        </button>
+        <button class="btn btn-secondary" type="button" :disabled="importing" @click="handleImport({ targetPlatform: GPT_IMPORT_PLATFORM })">
+          {{ importing ? t('admin.accounts.dataImporting') : t('admin.accounts.dataImportToOpenAIGroup') }}
         </button>
         <button
           class="btn btn-primary"
@@ -124,6 +133,9 @@ const emit = defineEmits<Emits>()
 
 const { t } = useI18n()
 const appStore = useAppStore()
+const GPT_IMPORT_PLATFORM = 'openai'
+const GPT_PRO_SELF_USE_GROUPS = ['GPT 满血号池', '自用']
+const SELF_USE_GROUPS = ['自用']
 const authStore = useAuthStore()
 const groupIDs = ref<number[]>([])
 const groups = ref<Group[]>([])
@@ -282,7 +294,12 @@ const mergeDataPayloads = (payloads: AdminDataPayload[]): AdminDataPayload => {
   }
 }
 
-const handleImport = async () => {
+interface ImportTargetOptions {
+  targetPlatform?: string
+  targetGroupNames?: string[]
+}
+
+const handleImport = async (options: ImportTargetOptions = {}) => {
   if (files.value.length === 0) {
     appStore.showError(t('admin.accounts.dataImportSelectFile'))
     return
@@ -316,7 +333,9 @@ const handleImport = async () => {
     const res = await adminAPI.accounts.importData({
       data: dataPayload,
       group_ids: authStore.isObserver ? groupIDs.value : undefined,
-      skip_default_group_bind: true
+      skip_default_group_bind: true,
+      target_group_names: options.targetGroupNames,
+      target_platform: options.targetPlatform
     })
 
     result.value = res

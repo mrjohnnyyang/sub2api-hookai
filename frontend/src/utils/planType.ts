@@ -26,10 +26,10 @@ export function openAIPlanTypeLabel(value?: string | null, display: 'status' | '
     case 'prolite': return 'Pro 100'
     case 'pro': return 'Pro 200'
     case 'promax': return 'Pro 500'
-    case 'team':
-    case 'selfservebusinessusagebased': return 'Business'
-    case 'business': return display === 'status' ? 'Enterprise' : 'Business'
-    case 'selfservebusinessprolite': return display === 'status' ? 'Business Premium' : 'Business'
+    case 'team': return 'Team'
+    case 'business':
+    case 'selfservebusinessusagebased':
+    case 'selfservebusinessprolite': return 'Business'
     case 'enterprisecbpautomation': return display === 'status' ? 'Enterprise (Automation)' : 'Enterprise'
     case 'enterprise':
     case 'ent26':

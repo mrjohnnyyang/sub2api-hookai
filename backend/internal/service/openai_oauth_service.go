@@ -13,6 +13,8 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/openai"
 )
 
+const openAIOAuthOperationTimeout = 25 * time.Second
+
 // OpenAIOAuthService handles OpenAI OAuth authentication flows
 type OpenAIOAuthService struct {
 	sessionStore           *openai.SessionStore
@@ -170,6 +172,9 @@ type OpenAITokenInfo struct {
 
 // ExchangeCode exchanges authorization code for tokens
 func (s *OpenAIOAuthService) ExchangeCode(ctx context.Context, input *OpenAIExchangeCodeInput) (*OpenAITokenInfo, error) {
+	ctx, cancel := context.WithTimeout(ctx, openAIOAuthOperationTimeout)
+	defer cancel()
+
 	// Get session
 	session, ok := s.sessionStore.Get(input.SessionID)
 	if !ok {
@@ -278,6 +283,9 @@ func (s *OpenAIOAuthService) RefreshToken(ctx context.Context, refreshToken stri
 
 // RefreshTokenWithClientID refreshes an OpenAI OAuth token with optional client_id.
 func (s *OpenAIOAuthService) RefreshTokenWithClientID(ctx context.Context, refreshToken string, proxyURL string, clientID string) (*OpenAITokenInfo, error) {
+	ctx, cancel := context.WithTimeout(ctx, openAIOAuthOperationTimeout)
+	defer cancel()
+
 	{
 		reserved, routeErr := initialOAuthProxyURL(ctx, s.proxyRepo, proxyURL)
 		if routeErr != nil {

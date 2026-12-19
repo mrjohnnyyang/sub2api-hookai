@@ -48,10 +48,11 @@ type FrontendServer struct {
 	cache       *HTMLCache
 	settings    PublicSettingsProvider
 	overrideDir string // local file override directory
+	version     string
 }
 
 // NewFrontendServer creates a new frontend server with settings injection
-func NewFrontendServer(settingsProvider PublicSettingsProvider) (*FrontendServer, error) {
+func NewFrontendServer(settingsProvider PublicSettingsProvider, version ...string) (*FrontendServer, error) {
 	distFS, err := fs.Sub(frontendFS, "dist")
 	if err != nil {
 		return nil, err
@@ -72,6 +73,10 @@ func NewFrontendServer(settingsProvider PublicSettingsProvider) (*FrontendServer
 	cache := NewHTMLCache()
 	cache.SetBaseHTML(baseHTML)
 
+	buildVer := ""
+	if len(version) > 0 {
+		buildVer = strings.TrimSpace(version[0])
+	}
 	return &FrontendServer{
 		distFS:      distFS,
 		fileServer:  http.FileServer(http.FS(distFS)),
@@ -79,6 +84,7 @@ func NewFrontendServer(settingsProvider PublicSettingsProvider) (*FrontendServer
 		cache:       cache,
 		settings:    settingsProvider,
 		overrideDir: filepath.Join("data", "public"),
+		version:     buildVer,
 	}, nil
 }
 
@@ -119,14 +125,26 @@ func (s *FrontendServer) Middleware() gin.HandlerFunc {
 			cleanPath = "index.html"
 		}
 
-		// For index.html or SPA routes, serve with injected settings
-		if cleanPath == "index.html" || !s.fileExists(cleanPath) {
-			s.serveIndexHTML(c)
+		if cleanPath == "docs" {
+			c.Redirect(http.StatusMovedPermanently, "/docs/")
+			c.Abort()
+			return
+		}
+		if cleanPath == "docs/" || cleanPath == "docs/index.html" {
+			if s.tryServeOverride(c, "docs/index.html") {
+				return
+			}
+		}
+
+		// Try allowed local overrides (logo.jpg, logo.png, docs/*, docs-assets/*) even when not in embedded distFS,
+		// while never letting stale data/public/index.html or data/public/assets/* shadow the fresh bundle.
+		if isAllowedLocalOverride(cleanPath) && s.tryServeOverride(c, cleanPath) {
 			return
 		}
 
-		// Try local override first
-		if s.tryServeOverride(c, cleanPath) {
+		// For index.html or SPA routes, serve with injected settings
+		if cleanPath == "index.html" || !s.fileExists(cleanPath) {
+			s.serveIndexHTML(c)
 			return
 		}
 
@@ -219,7 +237,7 @@ func (s *FrontendServer) serveIndexHTML(c *gin.Context) {
 		return
 	}
 
-	settingsJSON, err := json.Marshal(settings)
+	settingsJSON, err := s.settingsJSON(settings)
 	if err != nil {
 		// Fallback: serve without injection
 		applyHTMLNoCacheHeaders(c.Writer.Header())
@@ -462,4 +480,44 @@ func serveIndexHTML(c *gin.Context, fsys fs.FS) {
 func HasEmbeddedFrontend() bool {
 	_, err := frontendFS.ReadFile("dist/index.html")
 	return err == nil
+}
+
+
+func isAllowedLocalOverride(cleanPath string) bool {
+	cleanPath = strings.TrimPrefix(filepath.ToSlash(filepath.Clean("/"+cleanPath)), "/")
+	if cleanPath == "" || cleanPath == "index.html" || strings.HasPrefix(cleanPath, "assets/") {
+		return false
+	}
+	if cleanPath == "logo.jpg" || cleanPath == "logo.png" || cleanPath == "favicon.ico" || cleanPath == "cc-switch-yuyuan-ai.png" {
+		return true
+	}
+	return strings.HasPrefix(cleanPath, "docs/") || strings.HasPrefix(cleanPath, "docs-assets/")
+}
+
+func (s *FrontendServer) settingsJSON(settings any) ([]byte, error) {
+	settingsJSON, err := json.Marshal(settings)
+	if err != nil {
+		return nil, err
+	}
+	version := strings.TrimSpace(s.version)
+	if version == "" {
+		return settingsJSON, nil
+	}
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal(settingsJSON, &obj); err != nil {
+		return settingsJSON, nil
+	}
+	var existing string
+	if raw, ok := obj["version"]; ok {
+		_ = json.Unmarshal(raw, &existing)
+	}
+	if strings.TrimSpace(existing) != "" {
+		return settingsJSON, nil
+	}
+	rawVersion, err := json.Marshal(version)
+	if err != nil {
+		return nil, err
+	}
+	obj["version"] = rawVersion
+	return json.Marshal(obj)
 }

@@ -260,6 +260,16 @@
                 </button>
               </div>
 
+              <div v-if="undismissedNoticeCount > 0" class="border-t border-gray-100 py-1 dark:border-dark-700">
+                <button @click="handleDismissAllNotices" class="dropdown-item w-full justify-between">
+                  <span class="inline-flex items-center gap-2">
+                    <span class="h-2 w-2 rounded-full bg-amber-500" />
+                    <span>{{ t('common.dismissAllNewFeatures') }}</span>
+                  </span>
+                  <span class="rounded-full bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-700 dark:bg-amber-900/40 dark:text-amber-300">{{ undismissedNoticeCount }}</span>
+                </button>
+              </div>
+
               <div class="border-t border-gray-100 py-1 dark:border-dark-700">
                 <button
                   @click="handleLogout"
@@ -296,6 +306,7 @@ import { useRouter, useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useAppStore, useAuthStore, useOnboardingStore } from '@/stores'
 import { useAdminSettingsStore } from '@/stores/adminSettings'
+import { useNewFeatureNoticeStore } from '@/stores/newFeatureNotices'
 import LocaleSwitcher from '@/components/common/LocaleSwitcher.vue'
 import SubscriptionProgressMini from '@/components/common/SubscriptionProgressMini.vue'
 import AnnouncementBell from '@/components/common/AnnouncementBell.vue'
@@ -412,6 +423,17 @@ function toggleDropdown() {
 
 function closeDropdown() {
   dropdownOpen.value = false
+}
+
+const newFeatureNoticeStore = useNewFeatureNoticeStore()
+const allNewFeatureNoticeIds = Object.values(NEW_FEATURE_NOTICES)
+const undismissedNoticeCount = computed(() =>
+  newFeatureNoticeStore.countUndismissed(authStore.user?.id, allNewFeatureNoticeIds)
+)
+function handleDismissAllNotices() {
+  newFeatureNoticeStore.dismissAll(authStore.user?.id, allNewFeatureNoticeIds)
+  closeDropdown()
+  appStore.showSuccess(t('common.dismissAllNewFeaturesDone'))
 }
 
 async function handleLogout() {

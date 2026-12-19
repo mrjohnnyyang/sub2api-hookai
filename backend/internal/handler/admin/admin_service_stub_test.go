@@ -55,6 +55,7 @@ type stubAdminService struct {
 		platform  string
 		groupIDs  []int64
 	}
+	deletedAccountIDs []int64
 	lastListAccounts struct {
 		platform    string
 		accountType string
@@ -62,6 +63,8 @@ type stubAdminService struct {
 		search      string
 		groupID     int64
 		privacyMode string
+		usageWindow string
+		planType    string
 		sortBy      string
 		sortOrder   string
 		calls       int
@@ -448,10 +451,32 @@ func (s *stubAdminService) ListAccounts(ctx context.Context, page, pageSize int,
 	s.lastListAccounts.search = search
 	s.lastListAccounts.groupID = groupID
 	s.lastListAccounts.privacyMode = privacyMode
+	s.lastListAccounts.usageWindow = service.AccountUsageWindowFilterFromContext(ctx)
+	s.lastListAccounts.planType = service.AccountPlanTypeFilterFromContext(ctx)
 	s.lastListAccounts.sortBy = sortBy
 	s.lastListAccounts.sortOrder = sortOrder
 	s.lastListAccounts.calls++
-	accounts := s.accounts
+	planType := service.AccountPlanTypeFilterFromContext(ctx)
+	accounts := make([]service.Account, 0, len(s.accounts))
+	for _, acc := range s.accounts {
+		if status != "" && acc.Status != status {
+			continue
+		}
+		if planType != "" {
+			gotPlan := ""
+			if acc.Credentials != nil {
+				if v, ok := acc.Credentials["plan_type"].(string); ok && v != "" {
+					gotPlan = v
+				} else if v, ok := acc.Credentials["chatgpt_plan_type"].(string); ok {
+					gotPlan = v
+				}
+			}
+			if !strings.EqualFold(gotPlan, planType) {
+				continue
+			}
+		}
+		accounts = append(accounts, acc)
+	}
 	total := len(accounts)
 	if page < 1 {
 		page = 1
@@ -560,6 +585,7 @@ func (s *stubAdminService) UpdateAccountExtra(ctx context.Context, id int64, upd
 }
 
 func (s *stubAdminService) DeleteAccount(ctx context.Context, id int64) error {
+	s.deletedAccountIDs = append(s.deletedAccountIDs, id)
 	return nil
 }
 

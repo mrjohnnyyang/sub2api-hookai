@@ -107,7 +107,7 @@ const displayBars = computed<Bar[]>(() => {
     bars.push({
       colorClass,
       heightPct,
-      title: `${relative} · ${label} · ${latency}ms`,
+      title: `${relative} · ${label} · ${latency}s`,
     })
   }
 

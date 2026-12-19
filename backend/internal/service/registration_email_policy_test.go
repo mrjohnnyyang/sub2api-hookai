@@ -45,6 +45,17 @@ func TestIsRegistrationEmailSuffixAllowed(t *testing.T) {
 	require.True(t, IsRegistrationEmailSuffixAllowed("user@any.com", []string{}))
 }
 
+func TestParseSignupRiskDomainList(t *testing.T) {
+	got := parseSignupRiskDomainList(`["PINGMX.com","@pinmx.net","bad_domain","pingmx.com"]`)
+	require.Equal(t, []string{"pingmx.com", "pinmx.net"}, got)
+}
+
+func TestSignupRiskDomainInList(t *testing.T) {
+	require.True(t, signupRiskDomainInList("pingmx.com", []string{"pingmx.com"}))
+	require.True(t, signupRiskDomainInList("@pinmx.net", []string{"pinmx.net"}))
+	require.False(t, signupRiskDomainInList("qq.com", []string{"pingmx.com"}))
+}
+
 func TestRegistrationEmailQuotaRejectsMalformedDomainWhenWhitelistConfigured(t *testing.T) {
 	repo := &userRepoStub{}
 	svc := newAuthService(repo, map[string]string{

@@ -448,6 +448,15 @@ func (s *SettingService) buildSystemSettingsUpdates(ctx context.Context, setting
 	// 默认配置
 	updates[SettingKeyDefaultConcurrency] = strconv.Itoa(settings.DefaultConcurrency)
 	updates[SettingKeyDefaultBalance] = strconv.FormatFloat(settings.DefaultBalance, 'f', 8, 64)
+	updates[SettingKeySignupBonusEnabled] = strconv.FormatBool(settings.SignupBonusEnabled)
+	if settings.SignupBonusAmount < 0 {
+		settings.SignupBonusAmount = 0
+	}
+	updates[SettingKeySignupBonusAmount] = strconv.FormatFloat(settings.SignupBonusAmount, 'f', 8, 64)
+	if settings.SignupBonusValidityDays < 0 {
+		settings.SignupBonusValidityDays = 0
+	}
+	updates[SettingKeySignupBonusDays] = strconv.Itoa(settings.SignupBonusValidityDays)
 	settings.AffiliateRebateRate = clampAffiliateRebateRate(settings.AffiliateRebateRate)
 	updates[SettingKeyAffiliateRebateRate] = strconv.FormatFloat(settings.AffiliateRebateRate, 'f', 8, 64)
 	if settings.AffiliateRebateFreezeHours < 0 {

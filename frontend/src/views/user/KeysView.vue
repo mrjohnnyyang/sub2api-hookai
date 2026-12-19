@@ -1,6 +1,81 @@
 <template>
   <AppLayout>
-    <TablePageLayout class="keys-page-layout">
+    <div class="space-y-6">
+      <section
+        class="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm dark:border-dark-700 dark:bg-dark-800"
+      >
+        <div class="grid gap-0 lg:grid-cols-[minmax(0,0.95fr)_minmax(360px,1.05fr)]">
+          <div class="space-y-5 p-5 sm:p-6">
+            <div>
+              <p class="text-sm font-semibold text-primary-600 dark:text-primary-400">
+                {{ t('keys.accessGuide.label') }}
+              </p>
+              <h2 class="mt-2 text-2xl font-bold text-gray-900 dark:text-white">
+                {{ t('keys.accessGuide.title') }}
+              </h2>
+              <p class="mt-2 max-w-2xl text-sm leading-6 text-gray-600 dark:text-dark-300">
+                {{ t('keys.accessGuide.description') }}
+              </p>
+            </div>
+
+            <div class="grid gap-3 sm:grid-cols-3 lg:grid-cols-1">
+              <div
+                v-for="step in accessGuideSteps"
+                :key="step.number"
+                class="flex gap-3 rounded-xl border border-gray-200 bg-gray-50 p-4 dark:border-dark-700 dark:bg-dark-900/60"
+              >
+                <div
+                  class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-gray-900 text-sm font-bold text-white dark:bg-white dark:text-gray-900"
+                >
+                  {{ step.number }}
+                </div>
+                <div>
+                  <h3 class="text-sm font-semibold text-gray-900 dark:text-white">
+                    {{ t(step.titleKey) }}
+                  </h3>
+                  <p class="mt-1 text-sm leading-6 text-gray-600 dark:text-dark-300">
+                    {{ t(step.descKey) }}
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap gap-3">
+              <button
+                type="button"
+                class="btn btn-primary px-4 py-2 text-sm"
+                @click="showCreateModal = true"
+              >
+                <Icon name="plus" size="sm" class="mr-2" :stroke-width="2" />
+                {{ t('keys.createKey') }}
+              </button>
+              <router-link to="/purchase" class="btn btn-secondary px-4 py-2 text-sm">
+                <Icon name="creditCard" size="sm" class="mr-2" :stroke-width="2" />
+                {{ t('keys.accessGuide.recharge') }}
+              </router-link>
+              <router-link to="/docs" class="btn btn-secondary px-4 py-2 text-sm">
+                <Icon name="book" size="sm" class="mr-2" :stroke-width="2" />
+                {{ t('keys.accessGuide.docs') }}
+              </router-link>
+            </div>
+          </div>
+
+          <div
+            class="border-t border-gray-200 bg-gray-50 p-4 dark:border-dark-700 dark:bg-dark-900 lg:border-l lg:border-t-0"
+          >
+            <img
+              src="/cc-switch-yuyuan-ai.png"
+              :alt="t('keys.accessGuide.imageAlt')"
+              class="aspect-[16/9] w-full rounded-xl border border-gray-200 bg-white object-cover object-top shadow-sm dark:border-dark-700 dark:bg-dark-800"
+            />
+            <p class="mt-3 text-sm leading-6 text-gray-500 dark:text-dark-300">
+              {{ t('keys.accessGuide.imageCaption') }}
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <TablePageLayout class="keys-page-layout">
       <template #filters>
         <div class="flex flex-col gap-3">
           <UserKeyRiskNotices />
@@ -472,6 +547,19 @@
           <template #cell-actions="{ row }">
             <a v-if="!row.key" href="/settings/app-grants" class="text-primary-600">{{ t('apps.grants') }}</a>
             <div v-else class="flex items-center gap-1 max-lg:flex-wrap">
+              <!-- Open Native Web Chat Button (First Action) -->
+              <button
+                v-if="canOpenWebChat(row)"
+                type="button"
+                @click="openWebChat(row)"
+                :disabled="publicSettingsLoading"
+                data-testid="open-web-chat-button"
+                class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-primary-50 hover:text-primary-600 disabled:opacity-50 dark:hover:bg-primary-900/20 dark:hover:text-primary-400"
+                :title="t('keys.openWebChatTooltip')"
+              >
+                <Icon name="chat" size="sm" />
+                <span class="text-xs">{{ t('keys.openWebChat') }}</span>
+              </button>
               <button
                 v-if="isCodexQuickConfigPlatform(row.group?.platform)"
                 @click="openCodexQuickConfigModal(row)"
@@ -569,7 +657,8 @@
           @update:pageSize="handlePageSizeChange"
         />
       </template>
-    </TablePageLayout>
+      </TablePageLayout>
+    </div>
 
     <!-- Create/Edit Modal -->
     <BaseDialog
@@ -1179,6 +1268,7 @@
     </BaseDialog>
 
     <BulkEditKeysModal
+      v-if="showBulkEditModal"
       :show="showBulkEditModal"
       :selected-keys="selectedApiKeys"
       :groups="groups"
@@ -1232,6 +1322,7 @@
 
     <!-- Use Key Modal -->
     <UseKeyModal
+      v-if="showUseKeyModal"
       :show="showUseKeyModal"
       :api-key="selectedKey?.key || ''"
       :base-url="publicSettings?.api_base_url || ''"
@@ -1242,6 +1333,7 @@
     />
 
     <CodexQuickConfigModal
+      v-if="showCodexQuickConfigModal"
       :show="showCodexQuickConfigModal"
       :api-key="selectedKey?.key || ''"
       :base-url="publicSettings?.api_base_url || ''"
@@ -1362,7 +1454,7 @@
 <script setup lang="ts">
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import UserKeyRiskNotices from '@/features/ip-audit/UserKeyRiskNotices.vue'
-	import { ref, reactive, computed, watch, onMounted, onUnmounted, type ComponentPublicInstance } from 'vue'
+	import { ref, reactive, computed, defineAsyncComponent, watch, onMounted, onUnmounted, type ComponentPublicInstance } from 'vue'
 	import { useI18n } from 'vue-i18n'
 	import { useAppStore } from '@/stores/app'
 	import { useOnboardingStore } from '@/stores/onboarding'
@@ -1377,7 +1469,7 @@ const returnToConnect = connectRoute?.query.returnTo === 'connect' && connectRou
 import { keysAPI, authAPI, usageAPI, userGroupsAPI } from '@/api'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import TablePageLayout from '@/components/layout/TablePageLayout.vue'
-import BulkEditKeysModal from '@/components/keys/BulkEditKeysModal.vue'
+const BulkEditKeysModal = defineAsyncComponent(() => import('@/components/keys/BulkEditKeysModal.vue'))
 import KeyAdditionalGroups from '@/components/keys/KeyAdditionalGroups.vue'
 import ApiKeyModelPolicyDialog from '@/components/admin/user/ApiKeyModelPolicyDialog.vue'
 import { useAuthStore } from '@/stores/auth'
@@ -1392,8 +1484,8 @@ import { NEW_FEATURE_NOTICES } from '@/constants/newFeatureNotices'
 	import Select from '@/components/common/Select.vue'
 	import SearchInput from '@/components/common/SearchInput.vue'
 	import Icon from '@/components/icons/Icon.vue'
-	import UseKeyModal from '@/components/keys/UseKeyModal.vue'
-	import CodexQuickConfigModal from '@/components/keys/CodexQuickConfigModal.vue'
+	const UseKeyModal = defineAsyncComponent(() => import('@/components/keys/UseKeyModal.vue'))
+	const CodexQuickConfigModal = defineAsyncComponent(() => import('@/components/keys/CodexQuickConfigModal.vue'))
 	import EndpointPopover from '@/components/keys/EndpointPopover.vue'
 	import GroupBadge from '@/components/common/GroupBadge.vue'
 	import GroupOptionItem from '@/components/common/GroupOptionItem.vue'
@@ -1438,6 +1530,12 @@ const appStore = useAppStore()
 const authStore = useAuthStore()
 const onboardingStore = useOnboardingStore()
 const { copyToClipboard: clipboardCopy } = useClipboard()
+
+const accessGuideSteps = [
+  { number: 1, titleKey: 'keys.accessGuide.steps.create.title', descKey: 'keys.accessGuide.steps.create.desc' },
+  { number: 2, titleKey: 'keys.accessGuide.steps.copy.title', descKey: 'keys.accessGuide.steps.copy.desc' },
+  { number: 3, titleKey: 'keys.accessGuide.steps.switch.title', descKey: 'keys.accessGuide.steps.switch.desc' }
+]
 
 const allColumns = computed<Column[]>(() => [
   { key: 'name', label: t('common.name'), sortable: true },
@@ -2041,6 +2139,17 @@ const loadPublicSettings = async () => {
   } finally {
     publicSettingsLoading.value = false
   }
+}
+
+const canOpenWebChat = (row: ApiKey): boolean => {
+  if (!row.key || row.status !== 'active') return false
+  const platform = row.group?.platform
+  return !platform || platform === 'openai' || platform === 'composite'
+}
+
+const openWebChat = (row: ApiKey) => {
+  if (!row.key) return
+  void connectRouter.push({ path: '/chat', query: { key_id: String(row.id) } })
 }
 
 const openUseKeyModal = (key: ApiKey) => {

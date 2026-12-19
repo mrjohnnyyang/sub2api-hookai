@@ -585,6 +585,9 @@ func validatePaymentRedeemCode(o *dbent.PaymentOrder, code *RedeemCode) error {
 }
 
 func (s *PaymentService) doBalance(ctx context.Context, o *dbent.PaymentOrder, lease *paymentFulfillmentLease) error {
+	if pkg, ok := paymentOrderTimeCardPackage(o); ok {
+		return s.doTimeCardBalance(ctx, o, pkg, lease)
+	}
 	// Idempotency: check if redeem code already exists (from a previous partial run)
 	existing, lookupErr := s.redeemService.GetByCode(ctx, o.RechargeCode)
 	action, err := resolveRedeemAction(existing, lookupErr)
@@ -603,7 +606,10 @@ func (s *PaymentService) doBalance(ctx context.Context, o *dbent.PaymentOrder, l
 			return err
 		}
 		// Code already created and redeemed — just mark completed
-		return s.markCompleted(ctx, o, lease, "RECHARGE_SUCCESS")
+		if err := s.markCompleted(ctx, o, lease, "RECHARGE_SUCCESS"); err != nil {
+			return err
+		}
+		return nil
 	case redeemActionCreate:
 		rc := &RedeemCode{Code: o.RechargeCode, Type: RedeemTypeBalance, Value: o.Amount, Status: StatusUnused}
 		if err := s.redeemService.CreateCode(ctx, rc); err != nil {
@@ -618,8 +624,112 @@ func (s *PaymentService) doBalance(ctx context.Context, o *dbent.PaymentOrder, l
 	if err := s.applyAffiliateRebateForOrder(ctx, o); err != nil {
 		return err
 	}
-	return s.markCompleted(ctx, o, lease, "RECHARGE_SUCCESS")
+	if err := s.markCompleted(ctx, o, lease, "RECHARGE_SUCCESS"); err != nil {
+		return err
+	}
+	return nil
 }
+
+func paymentOrderTimeCardPackage(o *dbent.PaymentOrder) (*paymentOrderRechargePackageSnapshot, bool) {
+	snapshot := psOrderProviderSnapshot(o)
+	if snapshot == nil || snapshot.RechargePackage == nil {
+		return nil, false
+	}
+	pkg := snapshot.RechargePackage
+	if pkg.CreditAmount <= 0 {
+		pkg.CreditAmount = o.Amount
+	}
+	if pkg.CreditAmount <= 0 {
+		return nil, false
+	}
+	normalizeWorkdayTimeCardSnapshot(pkg)
+	return pkg, pkg.ValidityHours > 0 || pkg.ValidityDays > 0 || pkg.ValidityMonths > 0 || pkg.ValidityBusinessDays > 0
+}
+
+func (s *PaymentService) doTimeCardBalance(ctx context.Context, o *dbent.PaymentOrder, pkg *paymentOrderRechargePackageSnapshot, lease *paymentFulfillmentLease) error {
+	if o == nil || pkg == nil {
+		return nil
+	}
+	repo, ok := s.userRepo.(userTimeCardGrantRepository)
+	if !ok {
+		return fmt.Errorf("time card credit repository is not configured")
+	}
+	start := time.Now()
+	if o.PaidAt != nil && !o.PaidAt.IsZero() {
+		start = *o.PaidAt
+	}
+	expiresAt, ok := timeCardPackageExpiresAt(pkg, start)
+	if !ok {
+		return fmt.Errorf("time card package %s has no validity", pkg.ID)
+	}
+	source := fmt.Sprintf("payment_time_card:%d", o.ID)
+	if _, err := repo.GrantTimeCardCredit(ctx, TimeCardCreditGrantInput{
+		UserID:               o.UserID,
+		Source:               source,
+		Amount:               pkg.CreditAmount,
+		ExpiresAt:            expiresAt,
+		PackageID:            pkg.ID,
+		PackageName:          pkg.Name,
+		ValidityHours:        pkg.ValidityHours,
+		ValidityDays:         pkg.ValidityDays,
+		ValidityMonths:       pkg.ValidityMonths,
+		ValidityBusinessDays: pkg.ValidityBusinessDays,
+		OrderID:              o.ID,
+		PaidAt:               start,
+	}); err != nil {
+		return fmt.Errorf("grant time card credit: %w", err)
+	}
+	s.invalidateUserBalanceCaches(ctx, o.UserID)
+	if err := s.applyAffiliateRebateForOrder(ctx, o); err != nil {
+		return err
+	}
+	if err := s.markCompleted(ctx, o, lease, "TIME_CARD_RECHARGE_SUCCESS"); err != nil {
+		return err
+	}
+	return nil
+}
+
+
+
+func timeCardPackageExpiresAt(pkg *paymentOrderRechargePackageSnapshot, start time.Time) (time.Time, bool) {
+	if pkg == nil || start.IsZero() {
+		return time.Time{}, false
+	}
+	normalizeWorkdayTimeCardSnapshot(pkg)
+	if pkg.ValidityBusinessDays > 0 {
+		return addBusinessDaysExpiry(start, pkg.ValidityBusinessDays), true
+	}
+	if pkg.ValidityMonths > 0 {
+		return start.AddDate(0, pkg.ValidityMonths, 0), true
+	}
+	if pkg.ValidityDays > 0 {
+		return start.AddDate(0, 0, pkg.ValidityDays), true
+	}
+	if pkg.ValidityHours > 0 {
+		return start.Add(time.Duration(pkg.ValidityHours) * time.Hour), true
+	}
+	return time.Time{}, false
+}
+
+func (s *PaymentService) invalidateUserBalanceCaches(ctx context.Context, userID int64) {
+	if s == nil || userID <= 0 {
+		return
+	}
+	if s.authCacheInvalidator != nil {
+		s.authCacheInvalidator.InvalidateAuthCacheByUserID(ctx, userID)
+	}
+	if s.billingCacheService == nil {
+		return
+	}
+	go func() {
+		cacheCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := s.billingCacheService.InvalidateUserBalance(cacheCtx, userID); err != nil {
+			slog.Warn("invalidate user balance cache after time card failed", "user_id", userID, "err", err.Error())
+		}
+	}()
+}
+
 
 func (s *PaymentService) markCompleted(ctx context.Context, o *dbent.PaymentOrder, lease *paymentFulfillmentLease, auditAction string) error {
 	if lease == nil {
@@ -666,11 +776,25 @@ func (s *PaymentService) markCompleted(ctx context.Context, o *dbent.PaymentOrde
 		ctx = originalCtx
 	}
 	if !s.hasAuditLog(ctx, o.ID, auditAction) {
-		s.writeAuditLog(ctx, o.ID, auditAction, "system", map[string]any{
+		detail := map[string]any{
 			"rechargeCode":   o.RechargeCode,
 			"creditedAmount": o.Amount,
 			"payAmount":      o.PayAmount,
-		})
+		}
+		if auditAction == "TIME_CARD_RECHARGE_SUCCESS" {
+			if pkg, ok := paymentOrderTimeCardPackage(o); ok {
+				start := now
+				if o.PaidAt != nil && !o.PaidAt.IsZero() {
+					start = *o.PaidAt
+				}
+				if expiresAt, ok := timeCardPackageExpiresAt(pkg, start); ok {
+					detail["timeCardExpiresAt"] = expiresAt.Format(time.RFC3339)
+				}
+				detail["packageID"] = pkg.ID
+				detail["packageName"] = pkg.Name
+			}
+		}
+		s.writeAuditLog(ctx, o.ID, auditAction, "system", detail)
 		s.dispatchPaymentFulfillmentNotification(o, auditAction)
 	}
 	return nil
@@ -685,7 +809,7 @@ func (s *PaymentService) dispatchPaymentFulfillmentNotification(o *dbent.Payment
 		defer cancel()
 		var err error
 		switch auditAction {
-		case "RECHARGE_SUCCESS":
+		case "RECHARGE_SUCCESS", "TIME_CARD_RECHARGE_SUCCESS":
 			err = s.sendBalanceRechargeSuccessNotification(ctx, o)
 		case "SUBSCRIPTION_SUCCESS":
 			err = s.sendSubscriptionPurchaseSuccessNotification(ctx, o)
@@ -1006,10 +1130,9 @@ func affiliateRebateBaseAmount(o *dbent.PaymentOrder) float64 {
 	}
 	switch o.OrderType {
 	case payment.OrderTypeBalance:
-		// 返利只按实充部分计算，赠送额度不参与
-		return paymentOrderAmountWithoutBonus(o)
+		return cappedAffiliateRebateBase(o.PayAmount, paymentOrderAmountWithoutBonus(o))
 	case payment.OrderTypeSubscription:
-		return o.Amount
+		return cappedAffiliateRebateBase(o.PayAmount, o.Amount)
 	default:
 		return 0
 	}
@@ -1235,4 +1358,17 @@ func (s *PaymentService) RetryFulfillmentWithApproval(ctx context.Context, oid i
 	}
 	s.writeAuditLog(ctx, oid, "RECHARGE_RETRY", "admin", map[string]any{"detail": "admin manual retry"})
 	return s.executeFulfillment(ctx, oid)
+}
+
+func cappedAffiliateRebateBase(payAmount, creditedAmount float64) float64 {
+	if isValidProviderAmount(payAmount) && isValidProviderAmount(creditedAmount) {
+		if payAmount > creditedAmount {
+			return creditedAmount
+		}
+		return payAmount
+	}
+	if isValidProviderAmount(creditedAmount) {
+		return creditedAmount
+	}
+	return 0
 }

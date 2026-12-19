@@ -37,6 +37,18 @@ type User struct {
 
 	APIKeys       []APIKey           `json:"api_keys,omitempty"`
 	Subscriptions []UserSubscription `json:"subscriptions,omitempty"`
+	TimeCards     []UserTimeCard     `json:"time_cards,omitempty"`
+}
+
+type UserTimeCard struct {
+	ID                   int64     `json:"id"`
+	PackageID            string    `json:"package_id,omitempty"`
+	PackageName          string    `json:"package_name,omitempty"`
+	InitialAmount        float64   `json:"initial_amount"`
+	RemainingAmount      float64   `json:"remaining_amount"`
+	ExpiresAt            time.Time `json:"expires_at"`
+	CreatedAt            time.Time `json:"created_at"`
+	ValidityBusinessDays int       `json:"validity_business_days,omitempty"`
 }
 
 // AdminUser 是管理员接口使用的 user DTO（包含敏感/内部字段）。

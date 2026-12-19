@@ -3,7 +3,7 @@
     <div class="account-ops space-y-5">
       <SmartOpsNav v-if="!embedded" />
       <div class="flex flex-wrap items-center justify-between gap-3 border-b border-gray-200 dark:border-dark-700">
-        <div role="tablist" :aria-label="t('accountOps.pageSections')" class="flex gap-6">
+        <div role="tablist" :aria-label="t('accountOps.pageSections')" class="flex flex-wrap gap-x-6 gap-y-1">
           <button v-for="tab in tabs" :id="`ops-tab-${tab}`" :key="tab" type="button" role="tab" :aria-selected="activeTab === tab"
             :aria-controls="`ops-panel-${tab}`" :tabindex="activeTab === tab ? 0 : -1" class="border-b-2 px-1 py-3 text-sm font-medium"
             :class="activeTab === tab ? 'border-primary-600 text-primary-700 dark:text-primary-400' : 'border-transparent text-gray-500 hover:text-gray-800 dark:hover:text-gray-200'"

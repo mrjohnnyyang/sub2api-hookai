@@ -19,7 +19,7 @@ func TestValidateOrderInputRejectsUnknownOrderType(t *testing.T) {
 	for _, orderType := range []string{"x", "Balance", " balance", "subscription "} {
 		for _, disabled := range []bool{false, true} {
 			cfg := &PaymentConfig{BalanceDisabled: disabled}
-			plan, err := svc.validateOrderInput(context.Background(), CreateOrderRequest{OrderType: orderType, Amount: 10}, cfg)
+			plan, _, err := svc.validateOrderInput(context.Background(), CreateOrderRequest{OrderType: orderType, Amount: 10}, cfg)
 			require.Nil(t, plan)
 			require.Error(t, err, "order type %q must be rejected", orderType)
 			require.Equal(t, "INVALID_ORDER_TYPE", infraerrors.Reason(err), "order type %q", orderType)
@@ -29,10 +29,10 @@ func TestValidateOrderInputRejectsUnknownOrderType(t *testing.T) {
 
 func TestValidateOrderInputKeepsBalanceDisabledSwitch(t *testing.T) {
 	svc := &PaymentService{}
-	_, err := svc.validateOrderInput(context.Background(), CreateOrderRequest{OrderType: payment.OrderTypeBalance, Amount: 10}, &PaymentConfig{BalanceDisabled: true})
+	_, _, err := svc.validateOrderInput(context.Background(), CreateOrderRequest{OrderType: payment.OrderTypeBalance, Amount: 10}, &PaymentConfig{BalanceDisabled: true})
 	require.Equal(t, "BALANCE_PAYMENT_DISABLED", infraerrors.Reason(err))
 
-	plan, err := svc.validateOrderInput(context.Background(), CreateOrderRequest{OrderType: payment.OrderTypeBalance, Amount: 10}, &PaymentConfig{})
+	plan, _, err := svc.validateOrderInput(context.Background(), CreateOrderRequest{OrderType: payment.OrderTypeBalance, Amount: 10}, &PaymentConfig{})
 	require.NoError(t, err)
 	require.Nil(t, plan)
 }

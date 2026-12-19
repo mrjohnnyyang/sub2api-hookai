@@ -87,6 +87,7 @@ type CreateOrderRequest struct {
 	PaymentSource   string
 	OrderType       string
 	PlanID          int64
+	PackageID       string
 	RenewalMode     string
 	Locale          string
 }
@@ -97,6 +98,8 @@ type CreateOrderResponse struct {
 	Amount                        float64                         `json:"amount"`
 	PayAmount                     float64                         `json:"pay_amount"`
 	FeeRate                       float64                         `json:"fee_rate"`
+	DiscountRate                  float64                         `json:"discount_rate,omitempty"`
+	PackageID                     string                          `json:"package_id,omitempty"`
 	BonusAmount                   float64                         `json:"bonus_amount"`
 	Status                        string                          `json:"status"`
 	ResultType                    payment.CreatePaymentResultType `json:"result_type,omitempty"`
@@ -213,6 +216,8 @@ type PaymentService struct {
 	resumeService            *PaymentResumeService
 	affiliateService         *AffiliateService
 	notificationEmailService *NotificationEmailService
+	billingCacheService      *BillingCacheService
+	authCacheInvalidator     APIKeyAuthCacheInvalidator
 }
 
 func NewPaymentService(entClient *dbent.Client, registry *payment.Registry, loadBalancer payment.LoadBalancer, redeemService *RedeemService, subscriptionSvc *SubscriptionService, configService *PaymentConfigService, userRepo UserRepository, groupRepo GroupRepository, affiliateService *AffiliateService) *PaymentService {
@@ -223,6 +228,11 @@ func NewPaymentService(entClient *dbent.Client, registry *payment.Registry, load
 
 func (s *PaymentService) SetNotificationEmailService(notificationEmailService *NotificationEmailService) {
 	s.notificationEmailService = notificationEmailService
+}
+
+func (s *PaymentService) SetBalanceCacheInvalidators(billingCacheService *BillingCacheService, authCacheInvalidator APIKeyAuthCacheInvalidator) {
+	s.billingCacheService = billingCacheService
+	s.authCacheInvalidator = authCacheInvalidator
 }
 
 // --- Provider Registry ---

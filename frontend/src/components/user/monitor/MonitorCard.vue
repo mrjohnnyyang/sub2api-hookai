@@ -1,7 +1,7 @@
 <template>
   <button
     type="button"
-    class="group text-left p-5 rounded-2xl min-h-[280px] w-full bg-white/70 backdrop-blur-xl border border-gray-200/80 shadow-card dark:bg-dark-800/60 dark:border-dark-700/70 hover:-translate-y-1 hover:shadow-card-hover dark:hover:border-primary-500/30 hover:border-gray-300 transition-all duration-300 ease-out flex flex-col"
+    class="group text-left p-5 rounded-2xl min-h-[280px] w-full bg-white/95 border border-gray-200/80 shadow-card dark:bg-dark-800/90 dark:border-dark-700/70 hover:-translate-y-1 hover:shadow-card-hover dark:hover:border-primary-500/30 hover:border-gray-300 transition-[transform,box-shadow,border-color] duration-200 ease-out flex flex-col"
     @click="emit('click')"
   >
     <!-- Header: icon + name/model + status chip -->
@@ -14,7 +14,7 @@
       </span>
       <div class="flex-1 min-w-0">
         <div class="text-base font-semibold truncate text-gray-900 dark:text-gray-100">
-          {{ item.name }}
+          {{ monitorDisplayName(item.name, item.provider) }}
         </div>
         <div class="mt-0.5 flex items-center gap-1.5 min-w-0">
           <span
@@ -45,14 +45,14 @@
 
     <!-- Metrics -->
     <MonitorMetricPair
-      primary-icon="bolt"
-      :primary-label="t('monitorCommon.dialogLatency')"
-      :primary-value="formatLatency(item.primary_latency_ms)"
-      primary-unit="ms"
-      secondary-icon="globe"
-      :secondary-label="t('monitorCommon.endpointPing')"
-      :secondary-value="formatLatency(item.primary_ping_latency_ms)"
-      secondary-unit="ms"
+      primary-icon="globe"
+      :primary-label="t('monitorCommon.endpointPing')"
+      :primary-value="formatLatency(item.primary_ping_latency_ms)"
+      primary-unit="s"
+      secondary-icon="bolt"
+      :secondary-label="t('monitorCommon.dialogLatency')"
+      :secondary-value="formatLatency(item.primary_latency_ms)"
+      secondary-unit="s"
     />
 
     <!-- 配额模式：最新用量/余额快照（服务端已按系统开关剥离，此处 flag 为纵深防御） -->
@@ -81,6 +81,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { UserMonitorView } from '@/api/channelMonitor'
 import {
+  monitorDisplayName,
   useChannelMonitorFormat,
   providerGradient,
 } from '@/composables/useChannelMonitorFormat'

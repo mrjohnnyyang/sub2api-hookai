@@ -32,6 +32,31 @@
 
       <!-- Registration Form -->
       <form v-else @submit.prevent="handleRegister" class="space-y-5">
+        <!-- Nickname Input -->
+        <div>
+          <label for="username" class="input-label">
+            {{ t('auth.nicknameLabel') }}
+          </label>
+          <div class="relative">
+            <div class="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5">
+              <Icon name="user" size="md" class="text-gray-400 dark:text-dark-500" />
+            </div>
+            <input
+              id="username"
+              v-model="formData.username"
+              type="text"
+              required
+              autofocus
+              autocomplete="nickname"
+              maxlength="100"
+              :disabled="registrationActionDisabled"
+              class="input h-[54px] rounded-[13px] bg-white/85 pl-11 shadow-none"
+              :class="{ 'input-error': errors.username }"
+              :placeholder="t('auth.nicknamePlaceholder')"
+            />
+          </div>
+        </div>
+
         <!-- Email Input -->
         <div>
           <label for="email" class="input-label">
@@ -270,6 +295,40 @@
           @open="showAgreementModal = true"
         />
 
+        <div class="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+          <div class="flex items-start gap-3">
+            <Icon name="globe" size="md" class="mt-0.5 flex-shrink-0" />
+            <p class="leading-5">{{ t('auth.serviceRegionNotice') }}</p>
+          </div>
+        </div>
+
+        <label
+          class="flex items-start gap-3 rounded-lg border border-gray-200 bg-white p-3 text-sm leading-5 text-gray-700 transition dark:border-dark-700 dark:bg-dark-900 dark:text-dark-200"
+          :class="{ 'border-red-300 bg-red-50 text-red-700 dark:border-red-500/40 dark:bg-red-500/10 dark:text-red-200': errors.regional_consent }"
+        >
+          <input
+            v-model="regionalConsentAccepted"
+            type="checkbox"
+            :disabled="isLoading || !settingsLoaded"
+            class="mt-1 h-4 w-4 flex-shrink-0 rounded border-gray-300 text-primary-600 focus:ring-primary-500 dark:border-dark-600 dark:bg-dark-800"
+          />
+          <span>
+            {{ t('auth.regionalConsentPrefix') }}
+            <router-link to="/legal/terms" class="font-medium text-primary-600 underline underline-offset-4 hover:text-primary-500 dark:text-primary-300">
+              {{ t('auth.termsOfService') }}
+            </router-link>
+            {{ t('auth.regionalConsentSeparator') }}
+            <router-link to="/legal/privacy" class="font-medium text-primary-600 underline underline-offset-4 hover:text-primary-500 dark:text-primary-300">
+              {{ t('auth.privacyPolicy') }}
+            </router-link>
+            {{ t('auth.regionalConsentAnd') }}
+            <router-link to="/legal/disclaimer" class="font-medium text-primary-600 underline underline-offset-4 hover:text-primary-500 dark:text-primary-300">
+              {{ t('auth.disclaimer') }}
+            </router-link>
+            {{ t('auth.regionalConsentSuffix') }}
+          </span>
+        </label>
+
         <!-- Submit Button -->
         <button
           type="submit"
@@ -393,6 +452,7 @@ import {
   validateInvitationCode
 } from '@/api/auth'
 import { buildAuthErrorMessage } from '@/utils/authError'
+import { getDeviceFingerprint } from '@/utils/deviceFingerprint'
 import { extractApiErrorCode, extractI18nErrorMessage } from '@/utils/apiError'
 import {
   formatRegistrationEmailSuffixWhitelistForMessage,
@@ -466,6 +526,7 @@ const loginAgreementRevision = ref<string>('')
 const loginAgreementDocuments = ref<LoginAgreementDocument[]>([])
 const agreementAccepted = ref<boolean>(false)
 const showAgreementModal = ref<boolean>(false)
+const regionalConsentAccepted = ref<boolean>(false)
 
 // Turnstile
 const turnstileRef = ref<InstanceType<typeof TurnstileWidget> | null>(null)
@@ -508,6 +569,7 @@ const invitationValidation = reactive({
 let invitationValidateTimeout: ReturnType<typeof setTimeout> | null = null
 
 const formData = reactive({
+  username: '',
   email: '',
   password: '',
   promo_code: '',
@@ -516,11 +578,13 @@ const formData = reactive({
 })
 
 const errors = reactive({
+  username: '',
   email: '',
   password: '',
   confirmPassword: '',
   turnstile: '',
-  invitation_code: ''
+  invitation_code: '',
+  regional_consent: ''
 })
 
 const validationToastMessage = computed(() =>
@@ -949,6 +1013,7 @@ function buildEmailSuffixNotAllowedMessage(): string {
 
 function validateForm(): boolean {
   // Reset errors
+  errors.username = ''
   errors.email = ''
   errors.password = ''
   errors.confirmPassword = ''
@@ -963,6 +1028,12 @@ function validateForm(): boolean {
       showAgreementModal.value = true
     }
     return false
+  }
+
+  // Nickname validation
+  if (!formData.username.trim()) {
+    errors.username = t('auth.nicknameRequired')
+    isValid = false
   }
 
   // Email validation
@@ -1072,6 +1143,7 @@ async function handleRegister(): Promise<void> {
   isLoading.value = true
 
   try {
+    const username = formData.username.trim()
     const affCode = formData.aff_code.trim() || loadAffiliateReferralCode()
     if (affCode) {
       formData.aff_code = affCode
@@ -1083,6 +1155,7 @@ async function handleRegister(): Promise<void> {
       sessionStorage.setItem(
         'register_data',
         JSON.stringify({
+          username,
           email: formData.email,
           pending_redirect: appRedirect.value,
           password: formData.password,
@@ -1090,6 +1163,7 @@ async function handleRegister(): Promise<void> {
             turnstileEnabled.value || aliyunCaptchaEnabled.value ? turnstileToken.value : undefined,
           tencent_captcha_ticket: tencentCaptchaEnabled.value ? turnstileToken.value : undefined,
           tencent_captcha_randstr: tencentCaptchaEnabled.value ? tencentCaptchaRandstr.value : undefined,
+          device_fingerprint: getDeviceFingerprint(),
           promo_code: formData.promo_code || undefined,
           invitation_code: formData.invitation_code || undefined,
           ...(affCode ? { aff_code: affCode } : {})
@@ -1103,12 +1177,14 @@ async function handleRegister(): Promise<void> {
 
     // Otherwise, directly register
     await authStore.register({
+      username,
       email: formData.email,
       password: formData.password,
       turnstile_token:
         turnstileEnabled.value || aliyunCaptchaEnabled.value ? turnstileToken.value : undefined,
       tencent_captcha_ticket: tencentCaptchaEnabled.value ? turnstileToken.value : undefined,
       tencent_captcha_randstr: tencentCaptchaEnabled.value ? tencentCaptchaRandstr.value : undefined,
+      device_fingerprint: getDeviceFingerprint(),
       promo_code: formData.promo_code || undefined,
       invitation_code: formData.invitation_code || undefined,
       ...(affCode ? { aff_code: affCode } : {})

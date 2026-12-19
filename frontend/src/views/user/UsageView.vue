@@ -217,6 +217,7 @@
           :page="pagination.page"
           :total="pagination.total"
           :page-size="pagination.page_size"
+          :page-size-options="USER_USAGE_PAGE_SIZE_OPTIONS"
           @update:page="handlePageChange"
           @update:pageSize="handlePageSizeChange"
         />
@@ -396,6 +397,13 @@ const defaultRange = getLast24HoursRangeDates()
 const startDate = ref(defaultRange.start)
 const endDate = ref(defaultRange.end)
 const granularity = ref<'day' | 'hour'>(getGranularityForRange(startDate.value, endDate.value))
+const USER_USAGE_PAGE_SIZE_OPTIONS = [10, 20, 50, 100]
+const normalizeUserUsagePageSize = (value: number): number => {
+  for (const option of USER_USAGE_PAGE_SIZE_OPTIONS) {
+    if (option >= value) return option
+  }
+  return USER_USAGE_PAGE_SIZE_OPTIONS[USER_USAGE_PAGE_SIZE_OPTIONS.length - 1]
+}
 
 const modelDistributionMetric = ref<DistributionMetric>('tokens')
 const groupDistributionMetric = ref<DistributionMetric>('tokens')
@@ -419,7 +427,7 @@ const filters = ref<UsageQueryParams>({
 
 const pagination = reactive({
   page: 1,
-  page_size: getPersistedPageSize(),
+  page_size: normalizeUserUsagePageSize(getPersistedPageSize(20)),
   total: 0,
 })
 const sortState = reactive({

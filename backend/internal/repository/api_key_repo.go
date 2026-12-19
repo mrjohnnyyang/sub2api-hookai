@@ -101,7 +101,12 @@ func (r *apiKeyRepository) GetByID(ctx context.Context, id int64) (*service.APIK
 		}
 		return nil, err
 	}
-	return r.entityWithGroupIDs(ctx, m)
+	out, err := r.entityWithGroupIDs(ctx, m)
+	if err != nil {
+		return nil, err
+	}
+	r.hydrateAPIKeyUserEffectiveBalance(ctx, out)
+	return out, nil
 }
 
 // GetKeyAndOwnerID 根据 API Key ID 获取其 key 与所有者（用户）ID。
@@ -139,7 +144,12 @@ func (r *apiKeyRepository) GetByKey(ctx context.Context, key string) (*service.A
 		}
 		return nil, err
 	}
-	return r.entityWithGroupIDs(ctx, m)
+	out, err := r.entityWithGroupIDs(ctx, m)
+	if err != nil {
+		return nil, err
+	}
+	r.hydrateAPIKeyUserEffectiveBalance(ctx, out)
+	return out, nil
 }
 
 func (r *apiKeyRepository) GetByKeyForAuth(ctx context.Context, key string) (*service.APIKey, error) {
@@ -270,7 +280,12 @@ func (r *apiKeyRepository) GetByKeyForAuth(ctx context.Context, key string) (*se
 		}
 		return nil, err
 	}
-	return r.entityWithGroupIDs(ctx, m)
+	out, err := r.entityWithGroupIDs(ctx, m)
+	if err != nil {
+		return nil, err
+	}
+	r.hydrateAPIKeyUserEffectiveBalance(ctx, out)
+	return out, nil
 }
 
 func (r *apiKeyRepository) Update(ctx context.Context, key *service.APIKey, fields service.APIKeyUpdateFields) error {
@@ -1291,3 +1306,33 @@ func derefString(s *string) string {
 	}
 	return *s
 }
+
+func (r *apiKeyRepository) hydrateAPIKeyUserEffectiveBalance(ctx context.Context, key *service.APIKey) {
+	if r == nil || r.sql == nil || key == nil || key.User == nil || key.User.ID <= 0 {
+		return
+	}
+	rows, err := r.sql.QueryContext(ctx, `
+		SELECT COALESCE(SUM(remaining_amount), 0)
+		FROM user_bonus_credits
+		WHERE user_id = $1
+			AND remaining_amount > 0
+			AND expires_at > NOW()
+			AND (
+				COALESCE((metadata->>'validity_business_days')::int, 0) <= 0
+				OR EXTRACT(ISODOW FROM NOW() AT TIME ZONE 'Asia/Shanghai') BETWEEN 1 AND 5
+			)
+	`, key.User.ID)
+	if err != nil {
+		return
+	}
+	defer func() { _ = rows.Close() }()
+	if !rows.Next() {
+		return
+	}
+	var activeBonus float64
+	if err := rows.Scan(&activeBonus); err != nil {
+		return
+	}
+	key.User.Balance += activeBonus
+}
+

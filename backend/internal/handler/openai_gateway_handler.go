@@ -1141,6 +1141,9 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 		imageSize = service.OpenAIResponsesImageRequestSize(body)
 		c.Request = c.Request.WithContext(service.WithOpenAIImageSizeRouting(c.Request.Context(), imageSize))
 	}
+	if requestPlatform == service.PlatformOpenAI {
+		c.Request = c.Request.WithContext(service.WithOpenAISIWCCompatibility(c.Request.Context(), c, body, imageIntent))
+	}
 
 	c.Request = c.Request.WithContext(service.WithOpenAIEncryptedReasoningAffinity(c.Request.Context(), body))
 	c.Request = c.Request.WithContext(h.gatewayService.WithOpenAIAgentMessageRecovery(c.Request.Context(), c, body, sessionHash, forwardModel))
@@ -1160,6 +1163,9 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 		body, forwardBody = clean, mapped
 		previousResponseID = ""
 		omittedEncryptedHistory = true
+		if requestPlatform == service.PlatformOpenAI {
+			next = service.WithOpenAISIWCCompatibility(next, c, clean, imageIntent)
+		}
 		c.Request = c.Request.WithContext(next)
 		reqLog.Info("openai.encrypted_history_409_omitted", zap.Bool("context_loss", true))
 		return nil
@@ -1292,6 +1298,13 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 					}
 				}
 				cls := classifyNoAccountErrorFromGin(c, h.gatewayService, apiKey, forwardModel, reqModel, requestPlatform)
+				if !cls.ModelNotFound {
+					if siwcReason, skipped := service.OpenAISIWCRouteSkippedReason(c.Request.Context()); skipped {
+						service.MarkOpsClientBusinessLimited(c, service.OpsClientBusinessLimitedReasonLocalModelConfiguration)
+						h.handleStreamingAwareErrorWithCode(c, http.StatusBadRequest, "invalid_request_error", siwcReason, service.OpenAISIWCUnsupportedMessage(siwcReason), streamStarted, false)
+						return
+					}
+				}
 				cls = classifySelectionFailureError(err, cls)
 				if !cls.ModelNotFound {
 					markOpsRoutingCapacityLimitedIfNoAvailable(c, err)
@@ -2121,6 +2134,9 @@ func (h *OpenAIGatewayHandler) Messages(c *gin.Context) {
 
 	// 分组利润控制：Messages 文本入口同样请求级装门并固定 pricingAt。
 	msgPricingCtx, pricingAt := h.gatewayService.WithOpenAIRequestPricingContext(c.Request.Context(), apiKey.GroupID)
+	if requestPlatform == service.PlatformOpenAI {
+		msgPricingCtx = service.WithOpenAISIWCCompatibility(msgPricingCtx, c, body, false)
+	}
 	c.Request = c.Request.WithContext(msgPricingCtx)
 
 	// composite 账号池 per-attempt 平台策略状态：被配额/渠道限制拒绝的平台记入
@@ -4047,6 +4063,9 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 	// 继续按建连时刻的谷价计费。生图意图只影响能力路由与图片计费，不关门。
 	// 建连时刻只用于选号/准入，不作为任何 turn 的计费定价时刻。
 	wsPricingCtx, _ := h.gatewayService.WithOpenAIRequestPricingContext(ctx, apiKey.GroupID)
+	if requestPlatform == service.PlatformOpenAI {
+		wsPricingCtx = service.WithOpenAISIWCCompatibility(wsPricingCtx, c, firstMessage, imageIntent)
+	}
 	ctx = service.WithOpenAIEncryptedReasoningAffinity(wsPricingCtx, firstMessage)
 	wsPoolDenials := newCompositePoolPlatformDenials()
 
@@ -4852,6 +4871,9 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 				ctx, _ = h.gatewayService.WithOpenAIRequestPricingContext(ctx, apiKey.GroupID)
 				ctx = service.WithOpenAIForwardModel(ctx, currentForwardModel, false)
 				ctx = h.gatewayService.WithOpenAIMediaRequest(ctx, clean)
+				if requestPlatform == service.PlatformOpenAI {
+					ctx = service.WithOpenAISIWCCompatibility(ctx, c, clean, permissions.Capabilities&service.APIKeyQueueCapabilityImageGeneration != 0)
+				}
 				ctx = service.ResetOpenAIWSReadableProviderSession(ctx, c)
 				c.Request = c.Request.WithContext(ctx)
 				if err := h.concurrencyHelper.RevalidateTurnAuth(ctx); err != nil {

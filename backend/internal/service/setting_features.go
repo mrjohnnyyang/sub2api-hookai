@@ -370,6 +370,132 @@ func (s *SettingService) GetDefaultUserRPMLimit(ctx context.Context) int {
 	return 0
 }
 
+// IsSignupBonusEnabled reports whether new registrations should receive an
+// expiring signup bonus credit.
+func (s *SettingService) IsSignupBonusEnabled(ctx context.Context) bool {
+	if s == nil || s.settingRepo == nil {
+		return false
+	}
+	value, err := s.settingRepo.GetValue(ctx, SettingKeySignupBonusEnabled)
+	if err != nil || strings.TrimSpace(value) == "" {
+		return false
+	}
+	return strings.EqualFold(strings.TrimSpace(value), "true")
+}
+
+// GetSignupBonusAmount returns the USD amount granted to new users.
+func (s *SettingService) GetSignupBonusAmount(ctx context.Context) float64 {
+	if s == nil || s.settingRepo == nil {
+		return 0
+	}
+	value, err := s.settingRepo.GetValue(ctx, SettingKeySignupBonusAmount)
+	if err != nil || strings.TrimSpace(value) == "" {
+		return 0
+	}
+	if v, err := strconv.ParseFloat(value, 64); err == nil && v > 0 {
+		return v
+	}
+	return 0
+}
+
+// GetSignupBonusValidityDays returns how many days signup bonus credits remain valid.
+func (s *SettingService) GetSignupBonusValidityDays(ctx context.Context) int {
+	if s == nil || s.settingRepo == nil {
+		return 0
+	}
+	value, err := s.settingRepo.GetValue(ctx, SettingKeySignupBonusDays)
+	if err != nil || strings.TrimSpace(value) == "" {
+		return 0
+	}
+	if v, err := strconv.Atoi(value); err == nil && v > 0 {
+		return v
+	}
+	return 0
+}
+
+func (s *SettingService) IsSignupRiskControlEnabled(ctx context.Context) bool {
+	if s == nil || s.settingRepo == nil {
+		return true
+	}
+	value, err := s.settingRepo.GetValue(ctx, SettingKeySignupRiskControlEnabled)
+	if err != nil || strings.TrimSpace(value) == "" {
+		return true
+	}
+	return strings.EqualFold(strings.TrimSpace(value), "true")
+}
+
+func (s *SettingService) IsSignupRiskRepeatedIPBlocked(ctx context.Context) bool {
+	return s.getBoolSettingDefaultTrue(ctx, SettingKeySignupRiskBlockBonusOnRepeatedIP)
+}
+
+func (s *SettingService) IsSignupRiskRepeatedDeviceBlocked(ctx context.Context) bool {
+	return s.getBoolSettingDefaultTrue(ctx, SettingKeySignupRiskBlockBonusOnRepeatedDevice)
+}
+
+func (s *SettingService) IsSignupRiskRepeatedDomainBlocked(ctx context.Context) bool {
+	return s.getBoolSettingDefaultTrue(ctx, SettingKeySignupRiskBlockBonusOnRepeatedDomain)
+}
+
+func (s *SettingService) GetSignupRiskEmailDomainBlacklist(ctx context.Context) []string {
+	return s.getSignupRiskDomainList(ctx, SettingKeySignupRiskEmailDomainBlacklist, []string{
+		"pingmx.com",
+		"pinmx.net",
+		"ifcoat.com",
+		"bseee.okcx.edu.rs",
+		"bscse.okcx.edu.rs",
+		"kisass.ccwu.cc",
+		"aniimate.net",
+		"animateany.com",
+		"gettranslation.app",
+		"hitzcart.com",
+		"doreact.com",
+		"googxs.com",
+		"ibymail.com",
+		"mediaholy.com",
+		"student.nondon.store",
+		"usa.priyo.edu.pl",
+	})
+}
+
+func (s *SettingService) GetSignupRiskEmailDomainOnceAllowlist(ctx context.Context) []string {
+	return s.getSignupRiskDomainList(ctx, SettingKeySignupRiskEmailDomainOnceAllowlist, []string{
+		"qq.com",
+		"gmail.com",
+		"163.com",
+		"126.com",
+		"outlook.com",
+		"hotmail.com",
+		"icloud.com",
+		"foxmail.com",
+		"live.com",
+		"msn.com",
+		"yahoo.com",
+		"yeah.net",
+	})
+}
+
+func (s *SettingService) getBoolSettingDefaultTrue(ctx context.Context, key string) bool {
+	if s == nil || s.settingRepo == nil {
+		return true
+	}
+	value, err := s.settingRepo.GetValue(ctx, key)
+	if err != nil || strings.TrimSpace(value) == "" {
+		return true
+	}
+	return strings.EqualFold(strings.TrimSpace(value), "true")
+}
+
+func (s *SettingService) getSignupRiskDomainList(ctx context.Context, key string, defaults []string) []string {
+	if s == nil || s.settingRepo == nil {
+		return normalizeSignupRiskDomains(defaults)
+	}
+	value, err := s.settingRepo.GetValue(ctx, key)
+	if err != nil || strings.TrimSpace(value) == "" {
+		return normalizeSignupRiskDomains(defaults)
+	}
+	return parseSignupRiskDomainList(value)
+}
+
 // GetDefaultSubscriptions 获取新用户默认订阅配置列表。
 func (s *SettingService) GetDefaultSubscriptions(ctx context.Context) []DefaultSubscriptionSetting {
 	value, err := s.settingRepo.GetValue(ctx, SettingKeyDefaultSubscriptions)

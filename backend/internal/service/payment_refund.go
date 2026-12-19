@@ -34,7 +34,7 @@ func (s *PaymentService) getOrderProviderInstance(ctx context.Context, o *dbent.
 		return nil, nil
 	}
 
-	if snapshot := psOrderProviderSnapshot(o); snapshot != nil {
+	if snapshot := psOrderProviderSnapshot(o); snapshot != nil && snapshot.HasProviderBinding() {
 		return s.resolveSnapshotOrderProviderInstance(ctx, o, snapshot)
 	}
 
@@ -58,7 +58,7 @@ func (s *PaymentService) getRefundOrderProviderInstance(ctx context.Context, o *
 		return nil, nil
 	}
 
-	if snapshot := psOrderProviderSnapshot(o); snapshot != nil {
+	if snapshot := psOrderProviderSnapshot(o); snapshot != nil && snapshot.HasProviderBinding() {
 		return s.resolveSnapshotOrderProviderInstance(ctx, o, snapshot)
 	}
 

@@ -92,6 +92,7 @@ type wechatPaymentOAuthContext struct {
 	Amount      string `json:"amount,omitempty"`
 	OrderType   string `json:"order_type,omitempty"`
 	PlanID      int64  `json:"plan_id,omitempty"`
+	PackageID   string `json:"package_id,omitempty"`
 	RenewalMode string `json:"renewal_mode,omitempty"`
 }
 
@@ -363,6 +364,7 @@ func (h *AuthHandler) WeChatPaymentOAuthStart(c *gin.Context) {
 		Amount:      strings.TrimSpace(c.Query("amount")),
 		OrderType:   strings.TrimSpace(c.Query("order_type")),
 		PlanID:      parseWeChatPaymentPlanID(c.Query("plan_id")),
+		PackageID:   strings.TrimSpace(c.Query("package_id")),
 		RenewalMode: strings.TrimSpace(c.Query("renewal_mode")),
 	})
 	if err != nil {
@@ -466,6 +468,7 @@ func (h *AuthHandler) WeChatPaymentOAuthCallback(c *gin.Context) {
 		Amount:      paymentContext.Amount,
 		OrderType:   paymentContext.OrderType,
 		PlanID:      paymentContext.PlanID,
+		PackageID:   paymentContext.PackageID,
 		RenewalMode: paymentContext.RenewalMode,
 		RedirectTo:  redirectTo,
 		Scope:       scope,

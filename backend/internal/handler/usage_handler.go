@@ -44,6 +44,15 @@ type userGroupStat struct {
 	ActualCost  float64 `json:"actual_cost"`
 }
 
+const maxUserUsageListPageSize = 100
+
+func capUserUsageListPageSize(pageSize int) int {
+	if pageSize > maxUserUsageListPageSize {
+		return maxUserUsageListPageSize
+	}
+	return pageSize
+}
+
 // UsageHandler handles usage-related requests
 type UsageHandler struct {
 	usageService   *service.UsageService
@@ -304,6 +313,7 @@ func derefTime(value *time.Time) time.Time {
 // GET /api/v1/usage
 func (h *UsageHandler) List(c *gin.Context) {
 	page, pageSize := response.ParsePagination(c)
+	pageSize = capUserUsageListPageSize(pageSize)
 	parsed, ok := h.parseUserUsageFilters(c, false)
 	if !ok {
 		return
@@ -526,6 +536,7 @@ func (h *UsageHandler) Stats(c *gin.Context) {
 	if !ok {
 		return
 	}
+	parsed.Filters.EndpointStatsMode = usagestats.EndpointStatsModeInbound
 
 	stats, err := h.usageService.GetStatsWithFilters(c.Request.Context(), parsed.Filters)
 	if err != nil {

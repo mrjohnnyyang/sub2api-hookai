@@ -388,7 +388,7 @@ func (f DeepSeekRequestFields) objects() DeepSeekRequestFields {
 
 // ResponsesReasoning configures reasoning effort in the Responses API.
 type ResponsesReasoning struct {
-	Effort  string `json:"effort"`            // "low" | "medium" | "high" | "xhigh"
+	Effort  string `json:"effort"`            // "none" | "low" | "medium" | "high" | "xhigh" | "max"
 	Summary string `json:"summary,omitempty"` // "none" | "auto" | "concise" | "detailed"
 }
 

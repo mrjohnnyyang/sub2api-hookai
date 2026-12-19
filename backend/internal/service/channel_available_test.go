@@ -176,6 +176,63 @@ func TestListAvailable_DefaultsEmptyBillingModelSource(t *testing.T) {
 	require.Equal(t, BillingModelSourceUpstream, byName["explicit"])
 }
 
+func TestListAvailable_DoesNotFillGlobalModelsWhenRestrictModelsEnabled(t *testing.T) {
+	channels := []Channel{{
+		ID:             1,
+		Name:           "restricted",
+		Status:         StatusActive,
+		RestrictModels: true,
+		GroupIDs:       []int64{10},
+	}}
+	groupRepo := &stubGroupRepoForAvailable{
+		activeGroups: []Group{{ID: 10, Name: "OpenAI", Platform: PlatformOpenAI}},
+	}
+	repo := &mockChannelRepository{
+		listAllFn: func(ctx context.Context) ([]Channel, error) { return channels, nil },
+	}
+	pricingSvc := newStubPricingServiceFromMap(map[string]*LiteLLMModelPricing{
+		"gpt-5.1": {LiteLLMProvider: "openai", Mode: "chat", InputCostPerToken: 1.25e-6},
+	})
+	svc := NewChannelService(repo, groupRepo, nil, pricingSvc, nil)
+
+	out, err := svc.ListAvailable(context.Background())
+	require.NoError(t, err)
+	require.Len(t, out, 1)
+	require.Empty(t, out[0].SupportedModels)
+}
+
+func TestListAvailable_DoesNotExpandGlobalModelsWhenChannelHasExplicitModels(t *testing.T) {
+	channels := []Channel{{
+		ID:       1,
+		Name:     "configured",
+		Status:   StatusActive,
+		GroupIDs: []int64{10},
+		ModelPricing: []ChannelModelPricing{{
+			Platform:   PlatformOpenAI,
+			Models:     []string{"gpt-5.1"},
+			InputPrice: testPtrFloat64(2e-6),
+		}},
+	}}
+	groupRepo := &stubGroupRepoForAvailable{
+		activeGroups: []Group{{ID: 10, Name: "OpenAI", Platform: PlatformOpenAI}},
+	}
+	repo := &mockChannelRepository{
+		listAllFn: func(ctx context.Context) ([]Channel, error) { return channels, nil },
+	}
+	pricingSvc := newStubPricingServiceFromMap(map[string]*LiteLLMModelPricing{
+		"gpt-5.1": {LiteLLMProvider: "openai", Mode: "chat", InputCostPerToken: 1e-6},
+		"gpt-5.2": {LiteLLMProvider: "openai", Mode: "chat", InputCostPerToken: 2e-6},
+	})
+	svc := NewChannelService(repo, groupRepo, nil, pricingSvc, nil)
+
+	out, err := svc.ListAvailable(context.Background())
+	require.NoError(t, err)
+	require.Len(t, out, 1)
+	require.Len(t, out[0].SupportedModels, 1)
+	require.Equal(t, "gpt-5.1", out[0].SupportedModels[0].Name)
+	require.InDelta(t, 2e-6, *out[0].SupportedModels[0].Pricing.InputPrice, 1e-12)
+}
+
 func TestPricingNeedsFallback(t *testing.T) {
 	tests := []struct {
 		name string

@@ -62,6 +62,7 @@ type WeChatPaymentResumeClaims struct {
 	Amount      string `json:"amt,omitempty"`
 	OrderType   string `json:"ot,omitempty"`
 	PlanID      int64  `json:"pid,omitempty"`
+	PackageID   string `json:"pkg,omitempty"`
 	RenewalMode string `json:"rm,omitempty"`
 	RedirectTo  string `json:"rd,omitempty"`
 	Scope       string `json:"scp,omitempty"`
@@ -425,6 +426,7 @@ func (s *PaymentResumeService) CreateWeChatPaymentResumeToken(claims WeChatPayme
 	if claims.CouponID < 0 {
 		return "", fmt.Errorf("invalid coupon identity")
 	}
+	claims.PackageID = strings.TrimSpace(claims.PackageID)
 	claims.TokenType = wechatPaymentResumeTokenType
 	// Older binaries reject this type instead of silently charging without
 	// the selected benefit when a pending flow spans an application rollback.
@@ -465,6 +467,7 @@ func (s *PaymentResumeService) ParseWeChatPaymentResumeToken(token string) (*WeC
 	if claims.OrderType == "" {
 		claims.OrderType = payment.OrderTypeBalance
 	}
+	claims.PackageID = strings.TrimSpace(claims.PackageID)
 	return &claims, nil
 }
 

@@ -275,7 +275,17 @@ func (s *OpenAIGatewayService) forwardAsChatCompletions(
 	// derive a stable seed from the final upstream model family.
 	billingModel := resolveOpenAIForwardModel(account, originalModel, defaultMappedModel)
 	upstreamModel := normalizeOpenAIModelForUpstream(account, billingModel)
-	if err := validateGPT61CompatRequest(body, upstreamModel); err != nil {
+	if shouldRelaxOfficialReasoningEffortScale(account) && !shouldPreserveThirdPartyNoneReasoningEffort(account, originalModel, billingModel, upstreamModel) {
+		if relaxed, changed := normalizeNoneReasoningEffortToLow(body); changed {
+			logger.LegacyPrintf("service.openai_gateway", "[OpenAI] relaxed reasoning effort none->low for third-party upstream (account: %s)", account.Name)
+			body = relaxed
+			var reparsed apicompat.ChatCompletionsRequest
+			if rerr := parseChatRequestForBridge(body, account.Platform, &reparsed); rerr == nil {
+				chatReq = reparsed
+			}
+		}
+	}
+	if err := validateGPT61CompatRequestForAccount(account, body, upstreamModel); err != nil {
 		return nil, rejectGatewayRequest(c, writeChatCompletionsError, err.Error(), err)
 	}
 
@@ -481,6 +491,10 @@ func (s *OpenAIGatewayService) forwardAsChatCompletions(
 	// 转换路径（Chat Completions 入站 → Responses 出站）独立补齐，模型映射与服务层
 	// 改写全部完成后、构建上游请求前最后一次改写 body。
 	responsesBody = ollamaCloudClampResponsesMaxOutputTokensBody(account, upstreamModel, responsesBody)
+
+	if filtered, filterErr := filterOpenAIResponsesNoneReasoningEffortForAccount(account, responsesBody); filterErr == nil && filtered != nil {
+		responsesBody = filtered
+	}
 
 	// 5. Get access token
 	if account.gatewayProtocolSource != nil {

@@ -743,6 +743,15 @@ func (s *OpenAIGatewayService) buildUpstreamRequestOpenAIPassthrough(
 		return nil, normalizeErr
 	}
 
+	if account != nil && account.IsOpenAIApiKey() {
+		if baseURL := strings.TrimSpace(account.GetOpenAIBaseURL()); baseURL != "" && !isOfficialOpenAIModelsBaseURL(baseURL) &&
+			!shouldPreserveThirdPartyNoneReasoningEffort(account, gjson.GetBytes(body, "model").String()) {
+			if stripped, changed := stripOpenAIResponsesNoneReasoningEffort(body); changed {
+				logger.LegacyPrintf("service.openai_gateway", "[OpenAI] stripped reasoning effort \"none\" for third-party upstream passthrough (account: %s)", account.Name)
+				body = stripped
+			}
+		}
+	}
 	req, err := http.NewRequestWithContext(withOAuth429WireBody(ctx, body), http.MethodPost, targetURL, bytes.NewReader(body))
 	if err != nil {
 		return nil, err
@@ -2409,12 +2418,14 @@ func (s *OpenAIGatewayService) newOpenAIStreamFailoverErrorWithModel(
 	failoverErr := s.newOpenAIAccountFailoverErrorWithClassificationHeaders(account, statusCode, headers, classificationHeaders, payload, message, shouldDisable, retryableOnSameAccount)
 	// A nil frame with this message is generated locally on a pre-output disconnect.
 	// Generic provider SSE errors also map to 502; that alone does not identify a disconnect.
-	if !shouldDisable && usesOpenAIOAuthRetryAffinity(account) && failoverErr.Scope == "" &&
-		((len(payload) == 0 && (strings.HasPrefix(message, "OpenAI stream disconnected before completion") ||
-			message == "OpenAI stream ended before a terminal event")) ||
-			(statusCode == http.StatusServiceUnavailable && failoverErr.RequestScopedTransient &&
-				openAICapacityShedAllowsSameAccountRetry(failoverErr.UpstreamRetryAfter))) {
-		failoverErr.preserveOpenAIOAuthBinding()
+	if !shouldDisable && usesOpenAIOAuthRetryAffinity(account) && failoverErr.Scope == "" {
+		if len(payload) == 0 && (strings.HasPrefix(message, "OpenAI stream disconnected before completion") ||
+			message == "OpenAI stream ended before a terminal event") {
+			failoverErr.preserveOpenAIOAuthBinding()
+		} else if statusCode == http.StatusServiceUnavailable && failoverErr.RequestScopedTransient &&
+			openAICapacityShedAllowsSameAccountRetry(failoverErr.UpstreamRetryAfter) {
+			failoverErr.preserveOpenAIOAuthRetryThenSwitch()
+		}
 	}
 	failoverErr = failoverErr.WithGrokForbiddenPolicy(account)
 	if len(payload) > 0 && account != nil {

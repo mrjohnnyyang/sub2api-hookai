@@ -69,7 +69,7 @@ func TestRegistrationIPLimitRoutePolicy(t *testing.T) {
 				req.RemoteAddr = "192.0.2.40:1234"
 				w := httptest.NewRecorder()
 				router.ServeHTTP(w, req)
-				if i < 5 {
+				if i < 3 { // HookAI enforces 3/hour registration throttle
 					require.Equal(t, http.StatusBadRequest, w.Code)
 				} else {
 					require.Equal(t, http.StatusTooManyRequests, w.Code, "request throttling must remain enabled")

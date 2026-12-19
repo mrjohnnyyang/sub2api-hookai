@@ -1184,6 +1184,7 @@ func (s *TokenRefreshService) retryBackoff(accountID int64, attempt int) time.Du
 
 // postRefreshActions 刷新成功后的后续动作（清除错误状态、缓存失效、调度器同步等）
 func (s *TokenRefreshService) postRefreshActions(ctx context.Context, account *Account) {
+	s.activateOpenAIOAuthAccountAfterCredentialValidation(ctx, account)
 	s.clearAntigravityForceTokenRefresh(ctx, account, "success")
 
 	// Antigravity 账户：如果之前是因为缺少 project_id 而标记为 error，现在成功获取到了，清除错误状态
@@ -1323,6 +1324,34 @@ func (s *TokenRefreshService) postRefreshStateSync(ctx context.Context, account 
 			slog.Debug("token_refresh.scheduler_cache_synced", "account_id", account.ID)
 		}
 	}
+}
+
+func (s *TokenRefreshService) activateOpenAIOAuthAccountAfterCredentialValidation(ctx context.Context, account *Account) {
+	if !isOpenAIOAuthCredentialValidationPending(account) ||
+		strings.TrimSpace(account.GetOpenAIAccessToken()) == "" {
+		return
+	}
+
+	if err := s.accountRepo.SetSchedulable(ctx, account.ID, true); err != nil {
+		slog.Warn("token_refresh.activate_validated_account_failed",
+			"account_id", account.ID,
+			"error", err,
+		)
+		return
+	}
+
+	account.Schedulable = true
+	account.Extra[openAIOAuthCredentialValidationPendingKey] = false
+	if err := s.accountRepo.UpdateExtra(ctx, account.ID, map[string]any{
+		openAIOAuthCredentialValidationPendingKey: false,
+	}); err != nil {
+		slog.Warn("token_refresh.clear_credential_validation_pending_failed",
+			"account_id", account.ID,
+			"error", err,
+		)
+	}
+	s.notifyAccountSchedulingBlockCleared(account.ID)
+	slog.Info("token_refresh.validated_account_activated", "account_id", account.ID)
 }
 
 func (s *TokenRefreshService) clearAntigravityForceTokenRefresh(ctx context.Context, account *Account, outcome string) {

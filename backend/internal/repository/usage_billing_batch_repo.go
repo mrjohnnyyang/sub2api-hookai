@@ -47,6 +47,13 @@ func (r *usageBillingRepository) ApplyBatch(ctx context.Context, cmds []*service
 	if len(cmds) == 0 {
 		return nil, nil
 	}
+	// Paid and bonus credits have ordered per-request deduction and access sync
+	// semantics. Let the lane retry these commands through the single path.
+	for _, cmd := range cmds {
+		if cmd != nil && cmd.BalanceCost > 0 {
+			return nil, errors.New("balance billing requires sequential credit deduction")
+		}
+	}
 	if r == nil || r.db == nil {
 		return nil, errors.New("usage billing repository db is nil")
 	}

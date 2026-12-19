@@ -186,6 +186,62 @@ type UserRepository interface {
 	DisableTotp(ctx context.Context, userID int64) error
 }
 
+type effectiveBalanceReader interface {
+	GetEffectiveBalance(ctx context.Context, userID int64) (float64, error)
+}
+
+type userTimeCardReader interface {
+	ListActiveTimeCards(ctx context.Context, userID int64) ([]UserTimeCard, error)
+}
+
+type userTimeCardGrantRepository interface {
+	GrantTimeCardCredit(ctx context.Context, input TimeCardCreditGrantInput) (bool, error)
+}
+
+type SignupBonusGrantInput struct {
+	UserID       int64
+	Amount       float64
+	ValidityDays int
+}
+
+type TimeCardCreditGrantInput struct {
+	UserID               int64
+	Source               string
+	Amount               float64
+	ExpiresAt            time.Time
+	PackageID            string
+	PackageName          string
+	ValidityHours        int
+	ValidityDays         int
+	ValidityMonths       int
+	ValidityBusinessDays int
+	OrderID              int64
+	PaidAt               time.Time
+}
+
+type SignupRiskEvent struct {
+	UserID            int64
+	Email             string
+	EmailDomain       string
+	ClientIP          string
+	DeviceFingerprint string
+	SignupSource      string
+	Decision          string
+	Reasons           []string
+	BonusGranted      bool
+}
+
+type signupBonusGrantRepository interface {
+	GrantSignupBonus(ctx context.Context, input SignupBonusGrantInput) (bool, error)
+}
+
+type signupRiskRepository interface {
+	HasSignupBonusByClientIP(ctx context.Context, clientIP string) (bool, error)
+	HasSignupBonusByDeviceFingerprint(ctx context.Context, fingerprint string) (bool, error)
+	HasSignupBonusByEmailDomain(ctx context.Context, domain string) (bool, error)
+	RecordSignupRiskEvent(ctx context.Context, event SignupRiskEvent) error
+}
+
 // RegistrationEmailDomainRepository 是生产用户仓储为非白名单域名单账户兜底策略提供的可选能力。
 // 它独立于 UserRepository，避免无关测试桩和服务消费者实现注册专用方法。
 type RegistrationEmailDomainRepository interface {
@@ -329,6 +385,12 @@ func (s *UserService) GetProfile(ctx context.Context, userID int64) (*User, erro
 		return nil, fmt.Errorf("get user: %w", err)
 	}
 	normalizeLoadedUserTokenVersion(user)
+	if err := s.hydrateEffectiveBalance(ctx, user); err != nil {
+		return nil, err
+	}
+	if err := s.hydrateUserTimeCards(ctx, user); err != nil {
+		return nil, err
+	}
 	if err := s.hydrateUserAvatar(ctx, user); err != nil {
 		return nil, fmt.Errorf("get user avatar: %w", err)
 	}
@@ -1067,6 +1129,12 @@ func (s *UserService) GetByID(ctx context.Context, id int64) (*User, error) {
 		return nil, fmt.Errorf("get user: %w", err)
 	}
 	normalizeLoadedUserTokenVersion(user)
+	if err := s.hydrateEffectiveBalance(ctx, user); err != nil {
+		return nil, err
+	}
+	if err := s.hydrateUserTimeCards(ctx, user); err != nil {
+		return nil, err
+	}
 	if err := s.hydrateUserAvatar(ctx, user); err != nil {
 		return nil, fmt.Errorf("get user avatar: %w", err)
 	}
@@ -1151,6 +1219,38 @@ func (s *UserService) hydrateUserAvatar(ctx context.Context, user *User) error {
 		return err
 	}
 	applyUserAvatar(user, avatar)
+	return nil
+}
+
+func (s *UserService) hydrateEffectiveBalance(ctx context.Context, user *User) error {
+	if s == nil || s.userRepo == nil || user == nil || user.ID == 0 {
+		return nil
+	}
+	reader, ok := s.userRepo.(effectiveBalanceReader)
+	if !ok {
+		return nil
+	}
+	balance, err := reader.GetEffectiveBalance(ctx, user.ID)
+	if err != nil {
+		return fmt.Errorf("get effective balance: %w", err)
+	}
+	user.Balance = balance
+	return nil
+}
+
+func (s *UserService) hydrateUserTimeCards(ctx context.Context, user *User) error {
+	if s == nil || s.userRepo == nil || user == nil || user.ID == 0 {
+		return nil
+	}
+	reader, ok := s.userRepo.(userTimeCardReader)
+	if !ok {
+		return nil
+	}
+	cards, err := reader.ListActiveTimeCards(ctx, user.ID)
+	if err != nil {
+		return fmt.Errorf("list active time cards: %w", err)
+	}
+	user.TimeCards = cards
 	return nil
 }
 

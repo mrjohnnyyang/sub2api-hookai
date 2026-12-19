@@ -57,6 +57,22 @@ func UserFromService(u *service.User) *User {
 			out.Subscriptions = append(out.Subscriptions, *UserSubscriptionFromService(&s))
 		}
 	}
+	if len(u.TimeCards) > 0 {
+		out.TimeCards = make([]UserTimeCard, 0, len(u.TimeCards))
+		for i := range u.TimeCards {
+			card := u.TimeCards[i]
+			out.TimeCards = append(out.TimeCards, UserTimeCard{
+				ID:                   card.ID,
+				PackageID:            card.PackageID,
+				PackageName:          card.PackageName,
+				InitialAmount:        card.InitialAmount,
+				RemainingAmount:      card.RemainingAmount,
+				ExpiresAt:            card.ExpiresAt,
+				CreatedAt:            card.CreatedAt,
+				ValidityBusinessDays: card.ValidityBusinessDays,
+			})
+		}
+	}
 	return out
 }
 

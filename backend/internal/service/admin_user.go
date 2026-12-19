@@ -71,6 +71,7 @@ func (s *adminServiceImpl) ListUsers(ctx context.Context, page, pageSize int, fi
 	if !filters.SkipLiveUsage {
 		s.populateUserRPM(ctx, users)
 	}
+	s.hydrateEffectiveBalances(ctx, users)
 	return users, result.Total, nil
 }
 
@@ -141,6 +142,7 @@ func (s *adminServiceImpl) GetUser(ctx context.Context, id int64) (*User, error)
 			user.GroupRates = rates
 		}
 	}
+	s.hydrateEffectiveBalance(ctx, user)
 	return user, nil
 }
 
@@ -1496,3 +1498,41 @@ func (s *adminServiceImpl) GetUserRPMBatchForDisplay(ctx context.Context, ids []
 	}
 	return reader.GetUserRPMBatch(ctx, ids)
 }
+
+func (s *adminServiceImpl) hydrateEffectiveBalances(ctx context.Context, users []User) {
+	if s == nil || s.userRepo == nil || len(users) == 0 {
+		return
+	}
+	reader, ok := s.userRepo.(effectiveBalanceReader)
+	if !ok {
+		return
+	}
+	for i := range users {
+		if users[i].ID <= 0 {
+			continue
+		}
+		balance, err := reader.GetEffectiveBalance(ctx, users[i].ID)
+		if err != nil {
+			logger.LegacyPrintf("service.admin", "failed to hydrate user effective balance: user_id=%d err=%v", users[i].ID, err)
+			continue
+		}
+		users[i].Balance = balance
+	}
+}
+
+func (s *adminServiceImpl) hydrateEffectiveBalance(ctx context.Context, user *User) {
+	if s == nil || s.userRepo == nil || user == nil || user.ID <= 0 {
+		return
+	}
+	reader, ok := s.userRepo.(effectiveBalanceReader)
+	if !ok {
+		return
+	}
+	balance, err := reader.GetEffectiveBalance(ctx, user.ID)
+	if err != nil {
+		logger.LegacyPrintf("service.admin", "failed to hydrate user effective balance: user_id=%d err=%v", user.ID, err)
+		return
+	}
+	user.Balance = balance
+}
+

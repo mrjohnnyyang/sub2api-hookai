@@ -18,6 +18,13 @@ import { resolveCompletedSetupRedirectPath } from './setupRedirect'
 import { resolveRouteDocumentTitle } from './title'
 import { isLegacyRedeemNavigation, redirectLegacyRedeem } from './legacyRedeemRedirect'
 
+const DocsStaticRedirect = {
+  beforeRouteEnter(to: { fullPath: string }) {
+    window.location.replace((to.fullPath === '/docs' || to.fullPath === '/docs/') ? '/docs/index.html' : to.fullPath)
+  },
+  render: () => null
+}
+
 /**
  * Route definitions with lazy loading
  */
@@ -42,6 +49,45 @@ const routes: RouteRecordRaw[] = [
       requiresAuth: false,
       title: 'Home'
     }
+  },
+  {
+    path: '/pricing',
+    name: 'PricingMarketing',
+    component: () => import('@/views/public/PricingMarketingView.vue'),
+    meta: { requiresAuth: false, title: 'Pricing' }
+  },
+  {
+    path: '/model-hub',
+    name: 'ModelHubMarketing',
+    alias: '/models',
+    component: () => import('@/views/public/ModelHubMarketingView.vue'),
+    meta: { requiresAuth: false, title: 'Model Hub', titleKey: 'modelHub.title' }
+  },
+  {
+    path: '/docs',
+    name: 'DocsMarketing',
+    alias: [
+      '/guide/introduction.html', '/guide/getting-started.html', '/guide/claude-code.html',
+      '/guide/claude-desktop.html', '/guide/cursor.html', '/guide/codex.html',
+      '/guide/codex-desktop.html', '/guide/windsurf.html', '/guide/other-clients.html',
+      '/guide/openai-sdk.html', '/guide/anthropic-sdk.html', '/guide/advanced-tips.html',
+      '/guide/recommended-rules.html', '/reference/endpoints.html', '/reference/models.html',
+      '/reference/errors.html', '/billing/overview.html', '/faq.html'
+    ],
+    component: DocsStaticRedirect,
+    meta: { requiresAuth: false, title: 'Docs' }
+  },
+  {
+    path: '/community',
+    name: 'CommunityMarketing',
+    component: () => import('@/views/public/CommunityMarketingView.vue'),
+    meta: { requiresAuth: false, title: 'Community' }
+  },
+  {
+    path: '/status',
+    name: 'StatusMarketing',
+    component: () => import('@/views/public/StatusMarketingView.vue'),
+    meta: { requiresAuth: true, requiresAdmin: true, title: 'Status' }
   },
   {
     path: '/login',
@@ -233,6 +279,18 @@ const routes: RouteRecordRaw[] = [
   {path:'/teams',name:'Teams',component:()=>import('@/views/user/TeamsView.vue'),meta:{requiresAuth:true,title:'Teams',titleKey:'teams.title'}},
   {path:'/teams/invite/:token',name:'TeamInviteAccept',component:()=>import('@/views/user/TeamInviteAcceptView.vue'),meta:{requiresAuth:false,title:'Team invitation',titleKey:'teams.invitePage.title'}},
   {path:'/teams/:id',name:'TeamWorkspace',component:()=>import('@/views/user/TeamWorkspaceView.vue'),meta:{requiresAuth:true,title:'Team',titleKey:'teams.workspace.title'}},
+  {
+    path: '/chat',
+    name: 'ChatStudio',
+    component: () => import('@/views/user/ChatView.vue'),
+    meta: {
+      requiresAuth: true,
+      requiresAdmin: false,
+      title: 'AI Workspace',
+      titleKey: 'chatStudio.title',
+      descriptionKey: 'chatStudio.description'
+    }
+  },
   {
     path: '/keys',
     name: 'Keys',
@@ -1030,7 +1088,7 @@ let authInitialized = false
 const navigationLoading = useNavigationLoadingState()
 // 延迟初始化预加载，传入 router 实例
 let routePrefetch: ReturnType<typeof useRoutePrefetch> | null = null
-const BACKEND_MODE_ALLOWED_PATHS = ['/login', '/key-usage', '/setup', '/payment/result', '/payment/airwallex', '/legal', '/public/transit']
+const BACKEND_MODE_ALLOWED_PATHS = ['/login', '/key-usage', '/setup', '/payment/result', '/payment/airwallex', '/legal', '/public/transit', '/docs', '/guide', '/reference', '/billing', '/faq']
 const BACKEND_MODE_CALLBACK_PATHS = [
   '/auth/callback',
   '/auth/linuxdo/callback',
@@ -1224,14 +1282,14 @@ router.beforeEach(async (to, _from, next) => {
   if ((requiresAdmin || to.meta.requiresAccountManagement) && authStore.isAdmin) {
     const adminComplianceStore = useAdminComplianceStore()
     if (!adminComplianceStore.initialized) {
-      try {
-        await adminComplianceStore.fetchStatus()
-      } catch (error) {
+      // Run non-blocking so cold page load never stalls an extra full RTT;
+      // App.vue + HTTP 423 interceptor still enforce acknowledgement immediately if required.
+      void adminComplianceStore.fetchStatus().catch((error) => {
         const err = error as { status?: number; code?: string; metadata?: Record<string, string> }
         if (err.status === 423 && err.code === 'ADMIN_COMPLIANCE_ACK_REQUIRED') {
           adminComplianceStore.requireAcknowledgement(err.metadata)
         }
-      }
+      })
     }
   }
 

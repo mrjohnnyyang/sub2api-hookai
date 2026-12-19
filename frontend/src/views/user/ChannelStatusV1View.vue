@@ -11,7 +11,7 @@
     />
 
     <MonitorCardGrid
-      :items="items"
+      :items="sortedItems"
       :window="currentWindow"
       :countdown-seconds="countdown"
       :loading="loading"
@@ -19,7 +19,10 @@
       @card-click="openDetail"
     />
 
+    <PelicanShowcaseCard class="mt-6" />
+
     <MonitorDetailDialog
+      v-if="showDetail"
       :show="showDetail"
       :monitor-id="detailTarget?.id ?? null"
       :title="detailTitle"
@@ -29,7 +32,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted, onBeforeUnmount, watch } from 'vue'
+import { ref, reactive, computed, defineAsyncComponent, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
 import { extractApiErrorMessage } from '@/utils/apiError'
@@ -45,9 +48,11 @@ import MonitorHero, {
   type OverallStatus,
 } from '@/components/user/monitor/MonitorHero.vue'
 import MonitorCardGrid from '@/components/user/monitor/MonitorCardGrid.vue'
-import MonitorDetailDialog from '@/components/user/MonitorDetailDialog.vue'
+const MonitorDetailDialog = defineAsyncComponent(() => import('@/components/user/MonitorDetailDialog.vue'))
+import PelicanShowcaseCard from '@/components/user/monitor/PelicanShowcaseCard.vue'
 import { DEFAULT_INTERVAL_SECONDS, STATUS_OPERATIONAL } from '@/constants/channelMonitor'
 import { useAutoRefresh } from '@/composables/useAutoRefresh'
+import { monitorDisplayName } from '@/composables/useChannelMonitorFormat'
 
 const { t } = useI18n()
 const appStore = useAppStore()
@@ -73,6 +78,42 @@ const autoRefresh = useAutoRefresh({
 const countdown = autoRefresh.countdown
 
 // ── Computed ──
+function statusSortRank(status?: string): number {
+  if (status === 'operational' || status === 'ok') return 0
+  if (status === 'degraded') return 1
+  if (status === 'failed' || status === 'error') return 2
+  return 3
+}
+
+function windowAvailability(item: UserMonitorView): number {
+  if (currentWindow.value !== '7d') {
+    const primary = detailCache[item.id]?.models?.[0]
+    if (primary) {
+      if (currentWindow.value === '15d' && typeof primary.availability_15d === 'number') {
+        return primary.availability_15d
+      }
+      if (currentWindow.value === '30d' && typeof primary.availability_30d === 'number') {
+        return primary.availability_30d
+      }
+    }
+  }
+  return typeof item.availability_7d === 'number' ? item.availability_7d : -1
+}
+
+const sortedItems = computed<UserMonitorView[]>(() => {
+  return [...items.value].sort((a, b) => {
+    const avDiff = windowAvailability(b) - windowAvailability(a)
+    if (avDiff !== 0) return avDiff
+    const rankDiff = statusSortRank(a.primary_status) - statusSortRank(b.primary_status)
+    if (rankDiff !== 0) return rankDiff
+    const la = a.primary_latency_ms
+    const lb = b.primary_latency_ms
+    if ((la != null) !== (lb != null)) return la != null ? -1 : 1
+    if (la != null && lb != null && la !== lb) return la - lb
+    return a.id - b.id
+  })
+})
+
 const overallStatus = computed<OverallStatus>(() => {
   if (items.value.length === 0) return 'operational'
   for (const it of items.value) {
@@ -83,7 +124,8 @@ const overallStatus = computed<OverallStatus>(() => {
 })
 
 const detailTitle = computed(() => {
-  return detailTarget.value?.name || t('channelStatus.detailTitle')
+  if (!detailTarget.value) return t('channelStatus.detailTitle')
+  return monitorDisplayName(detailTarget.value.name, detailTarget.value.provider)
 })
 
 // ── Loaders ──

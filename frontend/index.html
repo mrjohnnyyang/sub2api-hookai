@@ -2,13 +2,69 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/logo.svg" />
+    <link rel="icon" type="image/jpeg" href="/logo.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Sub2API - AI API Gateway</title>
   </head>
   <body>
-    <div id="app"></div>
+    <div id="app">
+      <style>
+        #boot-shell{min-height:100vh;display:flex;background:#f9fafb;font-family:system-ui,-apple-system,sans-serif}
+        #boot-rail{width:256px;flex-shrink:0;border-right:1px solid #e5e7eb;background:#fff;padding:20px 16px;display:flex;flex-direction:column;gap:12px}
+        #boot-main{flex:1;min-width:0;display:flex;flex-direction:column}
+        #boot-top{height:64px;border-bottom:1px solid #e5e7eb;background:rgba(255,255,255,.88);padding:0 24px;display:flex;align-items:center;justify-content:space-between}
+        #boot-body{padding:24px;display:flex;flex-direction:column;gap:20px}
+        .bs-g4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+        .bs-g2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+        .bs-card{border-radius:16px;border:1px solid #f3f4f6;background:#fff;padding:18px;box-shadow:0 1px 2px rgba(15,23,42,.04)}
+        .bs-bar{border-radius:8px;background:linear-gradient(90deg,#e5e7eb 25%,#f3f4f6 50%,#e5e7eb 75%);background-size:200% 100%;animation:bs-shimmer 1.4s ease-in-out infinite}
+        @keyframes bs-shimmer{0%{background-position:200% 0}100%{background-position:-200% 0}}
+        @media (max-width:1023px){#boot-rail{display:none}.bs-g4{grid-template-columns:repeat(2,minmax(0,1fr))}.bs-g2{grid-template-columns:1fr}}
+        @media (prefers-color-scheme:dark){
+          #boot-shell{background:#0b1120}
+          #boot-rail{background:#111827;border-color:#1f2937}
+          #boot-top{background:rgba(17,24,39,.88);border-color:#1f2937}
+          .bs-card{background:#111827;border-color:#1f2937}
+          .bs-bar{background:linear-gradient(90deg,#1f2937 25%,#374151 50%,#1f2937 75%);background-size:200% 100%}
+        }
+      </style>
+      <div id="boot-shell" aria-busy="true" aria-label="Loading">
+        <aside id="boot-rail">
+          <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px">
+            <div class="bs-bar" style="width:36px;height:36px;border-radius:12px"></div>
+            <div class="bs-bar" style="width:108px;height:18px"></div>
+          </div>
+          <div class="bs-bar" style="height:34px;width:100%"></div>
+          <div class="bs-bar" style="height:34px;width:88%"></div>
+          <div class="bs-bar" style="height:34px;width:92%"></div>
+          <div class="bs-bar" style="height:34px;width:80%"></div>
+          <div class="bs-bar" style="height:34px;width:86%"></div>
+          <div class="bs-bar" style="height:34px;width:74%"></div>
+        </aside>
+        <div id="boot-main">
+          <header id="boot-top">
+            <div class="bs-bar" style="width:140px;height:20px"></div>
+            <div style="display:flex;gap:10px">
+              <div class="bs-bar" style="width:92px;height:30px;border-radius:999px"></div>
+              <div class="bs-bar" style="width:32px;height:32px;border-radius:999px"></div>
+            </div>
+          </header>
+          <div id="boot-body">
+            <div class="bs-g4">
+              <div class="bs-card"><div class="bs-bar" style="width:60%;height:12px;margin-bottom:12px"></div><div class="bs-bar" style="width:45%;height:26px"></div></div>
+              <div class="bs-card"><div class="bs-bar" style="width:55%;height:12px;margin-bottom:12px"></div><div class="bs-bar" style="width:50%;height:26px"></div></div>
+              <div class="bs-card"><div class="bs-bar" style="width:62%;height:12px;margin-bottom:12px"></div><div class="bs-bar" style="width:42%;height:26px"></div></div>
+              <div class="bs-card"><div class="bs-bar" style="width:58%;height:12px;margin-bottom:12px"></div><div class="bs-bar" style="width:48%;height:26px"></div></div>
+            </div>
+            <div class="bs-g2">
+              <div class="bs-card"><div class="bs-bar" style="width:30%;height:16px;margin-bottom:16px"></div><div class="bs-bar" style="width:100%;height:190px;border-radius:12px"></div></div>
+              <div class="bs-card"><div class="bs-bar" style="width:34%;height:16px;margin-bottom:16px"></div><div class="bs-bar" style="width:100%;height:190px;border-radius:12px"></div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

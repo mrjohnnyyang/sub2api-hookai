@@ -474,6 +474,21 @@ func (s *SettingService) parseSettings(settings map[string]string) *SystemSettin
 	} else {
 		result.DefaultBalance = s.cfg.Default.UserBalance
 	}
+	if v, ok := settings[SettingKeySignupBonusEnabled]; ok && strings.TrimSpace(v) != "" {
+		result.SignupBonusEnabled = strings.EqualFold(strings.TrimSpace(v), "true")
+	} else {
+		result.SignupBonusEnabled = false
+	}
+	if amount, err := strconv.ParseFloat(settings[SettingKeySignupBonusAmount], 64); err == nil && amount >= 0 {
+		result.SignupBonusAmount = amount
+	} else {
+		result.SignupBonusAmount = 0
+	}
+	if days, err := strconv.Atoi(settings[SettingKeySignupBonusDays]); err == nil && days >= 0 {
+		result.SignupBonusValidityDays = days
+	} else {
+		result.SignupBonusValidityDays = 0
+	}
 	if rebateRate, err := strconv.ParseFloat(settings[SettingKeyAffiliateRebateRate], 64); err == nil {
 		result.AffiliateRebateRate = clampAffiliateRebateRate(rebateRate)
 	} else {

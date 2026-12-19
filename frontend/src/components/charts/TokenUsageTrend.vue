@@ -11,7 +11,7 @@
     <div v-if="loading" class="flex h-48 items-center justify-center">
       <LoadingSpinner />
     </div>
-    <div v-else-if="trendData.length > 0 && chartData" class="h-48">
+    <div v-else-if="trendData.length > 0 && chartData" class="h-56">
       <Line :data="chartData" :options="lineOptions" />
     </div>
     <div
@@ -80,7 +80,11 @@ const themeColors = useThemeChartColors()
 const chartColors = computed(() => ({
   text: themeColors.value.text,
   grid: themeColors.value.grid,
-  ...themeColors.value.tokens
+  input: '#3b82f6',
+  output: '#10b981',
+  cacheCreation: '#f59e0b',
+  cacheRead: '#06b6d4',
+  cacheHitRate: '#8b5cf6'
 }))
 
 const chartData = computed(() => {
@@ -91,46 +95,39 @@ const chartData = computed(() => {
     datasets: [
       {
         label: 'Input',
-        pointStyle: 'circle' as const,
         data: props.trendData.map((d) => d.input_tokens),
         borderColor: chartColors.value.input,
         pointBackgroundColor: chartColors.value.input,
-        backgroundColor: `${chartColors.value.input}0d`,
-        fill: false,
-        tension: 0.3
+        backgroundColor: `${chartColors.value.input}1f`,
+        fill: true,
+        tension: 0.35
       },
       {
         label: 'Output',
-        pointStyle: 'rect' as const,
-        borderDash: [8, 3],
         data: props.trendData.map((d) => d.output_tokens),
         borderColor: chartColors.value.output,
         pointBackgroundColor: chartColors.value.output,
-        backgroundColor: `${chartColors.value.output}0d`,
-        fill: false,
-        tension: 0.3
+        backgroundColor: `${chartColors.value.output}1f`,
+        fill: true,
+        tension: 0.35
       },
       {
         label: 'Cache Creation',
-        pointStyle: 'triangle' as const,
-        borderDash: [2, 3],
         data: props.trendData.map((d) => d.cache_creation_tokens),
         borderColor: chartColors.value.cacheCreation,
         pointBackgroundColor: chartColors.value.cacheCreation,
-        backgroundColor: `${chartColors.value.cacheCreation}0d`,
-        fill: false,
-        tension: 0.3
+        backgroundColor: `${chartColors.value.cacheCreation}1f`,
+        fill: true,
+        tension: 0.35
       },
       {
         label: 'Cache Read',
-        pointStyle: 'rectRot' as const,
-        borderDash: [10, 3, 2, 3],
         data: props.trendData.map((d) => d.cache_read_tokens),
         borderColor: chartColors.value.cacheRead,
         pointBackgroundColor: chartColors.value.cacheRead,
-        backgroundColor: `${chartColors.value.cacheRead}0a`,
+        backgroundColor: `${chartColors.value.cacheRead}1f`,
         fill: true,
-        tension: 0.3
+        tension: 0.35
       },
       {
         label: 'Cache Hit Rate',
@@ -156,7 +153,7 @@ const lineOptions = computed(() => ({
   maintainAspectRatio: false,
   elements: {
     line: { borderWidth: 2 },
-    point: { radius: 1.5, hoverRadius: 4, hitRadius: 8 }
+    point: { radius: 0, hoverRadius: 4, hitRadius: 10 }
   },
   interaction: {
     intersect: false,
@@ -168,9 +165,10 @@ const lineOptions = computed(() => ({
       labels: {
         color: chartColors.value.text,
         usePointStyle: true,
+        pointStyle: 'circle',
         boxWidth: 7,
         boxHeight: 7,
-        padding: 15,
+        padding: 14,
         font: {
           size: 11
         }
@@ -201,12 +199,19 @@ const lineOptions = computed(() => ({
   scales: {
     x: {
       grid: {
-        color: chartColors.value.grid
+        display: false
       },
       ticks: {
         color: chartColors.value.text,
+        maxRotation: 0,
+        autoSkip: true,
+        maxTicksLimit: 6,
         font: {
           size: 10
+        },
+        callback(_val: string | number, idx: number) {
+          const raw = props.trendData[idx]?.date ?? ''
+          return raw.length > 10 ? raw.replace(/^\d{4}-/, '') : raw
         }
       }
     },

@@ -89,6 +89,29 @@ export default {
       clickToCopy: '点击可复制此端点',
       speedTest: '测速',
     },
+    accessGuide: {
+      label: '快速接入',
+      title: '三步开始使用 API 密钥',
+      description: '创建密钥后复制到支持 OpenAI、Anthropic 或 Gemini 协议的客户端，即可通过当前分组调用可用模型。',
+      recharge: '充值/订阅',
+      docs: '查看文档',
+      imageAlt: '客户端模型切换示例',
+      imageCaption: '在客户端中填入 API Base URL 和密钥后，可按分组支持的模型直接切换使用。',
+      steps: {
+        create: {
+          title: '创建 API 密钥',
+          desc: '选择可用分组并保存，系统会生成一条以 sk- 开头的密钥。'
+        },
+        copy: {
+          title: '复制密钥与端点',
+          desc: '在下方列表复制密钥，并按客户端协议选择对应的 API 端点。'
+        },
+        switch: {
+          title: '在客户端选择模型',
+          desc: '把密钥填入客户端后，选择分组可用模型即可开始请求。'
+        }
+      }
+    },
     allGroups: '全部分组',
     allStatus: '全部状态',
     columnSettings: '列设置',
@@ -209,6 +232,8 @@ export default {
     lastUsedAt: '上次使用时间',
     lastUsedIP: '最近使用 IP',
     useKey: '使用密钥',
+    openWebChat: '在线对话',
+    openWebChatTooltip: '使用此密钥在站内直接开始对话 / 生图 / 生 PPT',
     quickConfigure: '一键配置',
     quickConfigureModal: {
       title: 'Codex 一键配置',
@@ -1301,5 +1326,47 @@ export default {
     selectDateRange: '选择日期范围'
   },
 
-  // Admin
+  // Admin,
+  chatStudio: {
+    title: '在线对话',
+    description: '按当前密钥权限实时加载模型，支持流式对话、AI 生图与可编辑 PPT 导出',
+    newSession: '新建对话',
+    history: '历史记录',
+    emptyHistory: '暂无历史会话',
+    modeChat: '对话',
+    modeImage: '生图',
+    modePpt: '生 PPT',
+    imageUnsupportedHint: '当前密钥所属分组未开放生图模型',
+    noActiveKeys: '暂无可用密钥',
+    loadingModels: '加载可用模型…',
+    noAllowedModels: '当前模式无可用模型',
+    refreshModels: '刷新该密钥可用模型',
+    reasoningEffort: '思考深度',
+    effortDefault: '思考：默认',
+    effortNone: '思考：关闭',
+    effortLow: '思考：低',
+    effortMedium: '思考：中',
+    effortHigh: '思考：高',
+    systemPrompt: '系统提示词',
+    systemPromptPlaceholder: '可选：自定义助手角色或回复风格…',
+    imageSize: '尺寸',
+    imageQuality: '画质',
+    pptPages: '页数',
+    pptTheme: '配色主题',
+    pptAutoImage: '自动 AI 配图',
+    noKeyTitle: '还没有可用的 API 密钥',
+    noKeyDesc: '请先创建一个启用中的 OpenAI API 密钥，工作台会自动按该密钥权限加载可用模型。',
+    goCreateKey: '前往创建 API 密钥',
+    welcomeChatTitle: '芋圆 AI · 在线对话',
+    welcomeChatSubtitle: '仅展示你当前密钥真实有权的模型，支持思考链折叠、多模态识图与代码一键复制。',
+    welcomeImageTitle: '芋圆 AI · 原生生图',
+    welcomeImageSubtitle: '直连中转站 gpt-image 系列，支持文生图与上传参考图改图，成图高清预览并一键下载。',
+    welcomePptTitle: '芋圆 AI · 智能生 PPT',
+    welcomePptSubtitle: '输入主题或大纲即可生成多页精美幻灯片，支持在线翻页、切换主题并一键导出可编辑 .pptx 文件。',
+    placeholderChat: '输入消息开始对话，支持粘贴图片，Enter 发送 / Shift+Enter 换行…',
+    placeholderImage: '描述你想生成的画面（附参考图则自动进入改图模式）…',
+    placeholderPpt: '像和 ChatGPT 聊天一样描述 PPT 需求（可自由指定页数、风格和重点，不写则自动规划）…',
+    placeholderPptEdit: '继续对话修改这份 PPT，例如：“扩充到 15 页”、“把第 3 页改成双栏对比”…',
+    send: '发送',
+  },
 }

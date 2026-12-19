@@ -36,6 +36,14 @@ const useCustomerSummaryStore = defineStore('customerSummary', () => {
   }, { flush: 'sync' })
   watch([() => auth.user?.id, () => auth.user?.balance], ([id, balance], [previousId, previous]) => {
     if (id === previousId && previous !== undefined && balance !== undefined && balance !== previous && (stats.value || inflight)) {
+      if (typeof document !== 'undefined' && document.hidden) return
+      if (
+        auth.isAdmin &&
+        typeof window !== 'undefined' &&
+        (window.location.pathname.startsWith('/admin') || window.location.pathname === '/monitor')
+      ) {
+        return
+      }
       void refresh(true)
     }
   })

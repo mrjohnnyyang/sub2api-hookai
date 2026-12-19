@@ -818,7 +818,11 @@ onMounted(() => {
   if (isAdmin.value) {
     // Use cached version if available, otherwise fetch
     void appStore.fetchVersion(false)
-    void updateStore.reconcile()
+    // Only reconcile on initial load or while an update/rollback is active;
+    // avoids redundant /admin/system/version GET on every sidebar navigation.
+    if (!updateStore.ready || updateStore.running) {
+      void updateStore.reconcile()
+    }
     statusTimer = setInterval(() => {
       if (isAdmin.value && updateStore.running && !updateStore.localPending) {
         void updateStore.reconcile()

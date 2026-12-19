@@ -4421,6 +4421,7 @@
 
     <!-- Group Rate Multipliers Modal -->
     <GroupRateMultipliersModal
+      v-if="showRateMultipliersModal"
       :show="showRateMultipliersModal"
       :group="rateMultipliersGroup"
       @close="showRateMultipliersModal = false"
@@ -4429,6 +4430,7 @@
 
     <!-- Group RPM Overrides Modal -->
     <GroupRPMOverridesModal
+      v-if="showRPMOverridesModal"
       :show="showRPMOverridesModal"
       :group="rpmOverridesGroup"
       @close="showRPMOverridesModal = false"
@@ -4437,6 +4439,7 @@
 
     <!-- Group User Denied Models Modal -->
     <GroupUserDeniedModelsModal
+      v-if="showUserDeniedModelsModal"
       :show="showUserDeniedModelsModal"
       :group="userDeniedModelsGroup"
       @close="showUserDeniedModelsModal = false"
@@ -4448,7 +4451,7 @@
 <script setup lang="ts">
 import NativeCNPlatformsNotice from '@/components/common/NativeCNPlatformsNotice.vue'
 import QwenPlatformNotice from '@/components/common/QwenPlatformNotice.vue'
-import { ref, reactive, computed, onMounted, onUnmounted, watch } from "vue";
+import { ref, reactive, computed, defineAsyncComponent, onMounted, onUnmounted, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRoute } from "vue-router";
 import { useAppStore } from "@/stores/app";
@@ -4491,12 +4494,12 @@ import DeepseekToolPricingFields from "@/components/admin/group/DeepseekToolPric
 import {
   deepseekTools, matchesToolModel, splitDeepseekToolPrices, type DeepseekToolPrices,
 } from "@/components/admin/group/deepseekToolPricing";
-import GroupRateMultipliersModal from "@/components/admin/group/GroupRateMultipliersModal.vue";
-import GroupRPMOverridesModal from "@/components/admin/group/GroupRPMOverridesModal.vue";
+const GroupRateMultipliersModal = defineAsyncComponent(() => import("@/components/admin/group/GroupRateMultipliersModal.vue"));
+const GroupRPMOverridesModal = defineAsyncComponent(() => import("@/components/admin/group/GroupRPMOverridesModal.vue"));
 import GroupAntiDistillationSettings from "@/components/admin/group/GroupAntiDistillationSettings.vue";
 import NewFeatureBadge from "@/components/common/NewFeatureBadge.vue";
 import { NEW_FEATURE_NOTICES } from "@/constants/newFeatureNotices";
-import GroupUserDeniedModelsModal from "@/components/admin/group/GroupUserDeniedModelsModal.vue";
+const GroupUserDeniedModelsModal = defineAsyncComponent(() => import("@/components/admin/group/GroupUserDeniedModelsModal.vue"));
 import GroupCapacityBadge from "@/components/common/GroupCapacityBadge.vue";
 import ReasoningEffortPolicyFields from "@/components/admin/group/ReasoningEffortPolicyFields.vue";
 import CodexManifestAccountsField from "@/components/admin/group/CodexManifestAccountsField.vue";

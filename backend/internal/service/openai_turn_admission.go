@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"slices"
 	"strings"
 	"time"
 
@@ -392,7 +391,7 @@ func (s *OpenAIGatewayService) latestOpenAITurnAccountForGroup(
 	}
 	enforceGroup = enforceGroup && (s == nil || !simpleModeAccountScope(ctx, s.cfg))
 	if enforceGroup {
-		if (groupID != 0 && !slices.Contains(latest.GroupIDs, groupID)) ||
+		if (groupID != 0 && !s.openAIAccountMatchesGroupOrFallback(ctx, latest, groupID)) ||
 			(groupID == 0 && len(latest.GroupIDs) != 0) {
 			return nil, denyOpenAITurn("group_membership_changed")
 		}

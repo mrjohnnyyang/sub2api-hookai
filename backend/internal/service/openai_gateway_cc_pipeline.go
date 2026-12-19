@@ -268,6 +268,15 @@ func (s *OpenAIGatewayService) sendCCUpstreamRequest(
 	if err := s.enforceOllamaCloudRequestPricingPreflight(ctx, c, account, body); err != nil {
 		return nil, err
 	}
+	if account != nil && account.IsOpenAIApiKey() {
+		if baseURL := strings.TrimSpace(account.GetOpenAIBaseURL()); baseURL != "" && !isOfficialOpenAIModelsBaseURL(baseURL) &&
+			!shouldPreserveThirdPartyNoneReasoningEffort(account, gjson.GetBytes(body, "model").String()) {
+			if stripped, changed := stripOpenAIResponsesNoneReasoningEffort(body); changed {
+				logger.LegacyPrintf("service.openai_gateway", "[OpenAI] stripped reasoning effort \"none\" on raw CC egress (account: %s)", account.Name)
+				body = stripped
+			}
+		}
+	}
 	upstreamCtx, releaseUpstreamCtx := detachUpstreamContext(ctx)
 	upstreamReq, err := http.NewRequestWithContext(withOAuth429WireBody(upstreamCtx, body), http.MethodPost, targetURL, bytes.NewReader(body))
 	releaseUpstreamCtx()

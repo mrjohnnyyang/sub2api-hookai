@@ -336,7 +336,7 @@ func paymentOrderQueryReference(order *dbent.PaymentOrder, prov payment.Provider
 		providerKey = strings.TrimSpace(prov.ProviderKey())
 	}
 	if providerKey == "" {
-		if snapshot := psOrderProviderSnapshot(order); snapshot != nil {
+		if snapshot := psOrderProviderSnapshot(order); snapshot != nil && snapshot.HasProviderBinding() {
 			providerKey = strings.TrimSpace(snapshot.ProviderKey)
 		}
 	}
@@ -535,7 +535,7 @@ func paymentOrderAllowsRegistryFallback(order *dbent.PaymentOrder) bool {
 	if order == nil {
 		return false
 	}
-	if psOrderProviderSnapshot(order) != nil {
+	if snapshot := psOrderProviderSnapshot(order); snapshot != nil && snapshot.HasProviderBinding() {
 		return false
 	}
 	if strings.TrimSpace(psStringValue(order.ProviderInstanceID)) != "" {

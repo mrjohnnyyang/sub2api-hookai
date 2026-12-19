@@ -19,8 +19,11 @@
             :aria-label="t('admin.settings.title')"
           >
             <div class="settings-tabs">
-              <template v-for="tab in settingsTabs" :key="tab.key">
-                <NewFeatureBadge v-if="tab.key === 'appearance'" :notice-id="NEW_FEATURE_NOTICES.customerThemes" :user-id="authStore.user?.id" class="settings-tab-badge" />
+              <div
+                v-for="tab in settingsTabs"
+                :key="tab.key"
+                class="settings-tab-item"
+              >
                 <button
                   :id="`settings-tab-${tab.key}`"
                   type="button"
@@ -41,81 +44,29 @@
                     t(`admin.settings.tabs.${tab.key}`)
                   }}</span>
                 </button>
-                <NewFeatureBadge v-if="tab.key === 'features'" class="settings-tab-badge" :notice-id="NEW_FEATURE_NOTICES.publicTransit" :user-id="authStore.user?.id" />
-                <NewFeatureBadge v-if="tab.key === 'features'" :notice-id="NEW_FEATURE_NOTICES.errorRequestInsights" :user-id="authStore.user?.id" class="settings-tab-badge" />
-                <NewFeatureBadge
-                  v-if="tab.key === 'features'"
-                  data-notice="api-key-multi-group" :notice-id="NEW_FEATURE_NOTICES.apiKeyMultiGroupPolicy"
-                  :user-id="authStore.user?.id"
-                  class="settings-tab-badge"
-                />
-                <NewFeatureBadge
-                  v-if="tab.key === 'email'"
-                  :notice-id="NEW_FEATURE_NOTICES.resendEmailProvider"
-                  :user-id="authStore.user?.id"
-                  class="settings-tab-badge"
-                />
-                <NewFeatureBadge
-                  v-if="tab.key === 'security'"
-                  :notice-id="NEW_FEATURE_NOTICES.qqConnectLogin"
-                  :user-id="authStore.user?.id"
-                  class="settings-tab-badge"
-                />
-                <NewFeatureBadge
-                  v-if="tab.key === 'features'"
-                  :notice-id="NEW_FEATURE_NOTICES.protocolFeatureSwitches"
-                  :user-id="authStore.user?.id"
-                  class="settings-tab-badge"
-                />
-                <NewFeatureBadge
-                  v-if="tab.key === 'gateway'"
-                  :notice-id="NEW_FEATURE_NOTICES.openai409OmitEncryptedHistory"
-                  :user-id="authStore.user?.id"
-                  class="settings-tab-badge"
-                />
-                <NewFeatureBadge
-                  v-if="tab.key === 'gateway'"
-                  :notice-id="NEW_FEATURE_NOTICES.deepSeekSearch"
-                  :user-id="authStore.user?.id"
-                  class="settings-tab-badge"
-                />
-                <NewFeatureBadge
-                  v-if="tab.key === 'gateway'"
-                  :notice-id="NEW_FEATURE_NOTICES.exaSearch"
-                  :user-id="authStore.user?.id"
-                  class="settings-tab-badge"
-                />
-                <NewFeatureBadge
-                  v-if="tab.key === 'gateway'"
-                  :notice-id="NEW_FEATURE_NOTICES.serverlessIPRouting"
-                  :user-id="authStore.user?.id"
-                  class="settings-tab-badge"
-                />
-                <NewFeatureBadge
-                  v-if="tab.key === 'gateway'"
-                  :notice-id="NEW_FEATURE_NOTICES.balanceMergeSettlement"
-                  :user-id="authStore.user?.id"
-                  class="settings-tab-badge"
-                />
-                <NewFeatureBadge
-                  v-if="tab.key === 'payment'"
-                  :notice-id="NEW_FEATURE_NOTICES.bepusdtPayment"
-                  :user-id="authStore.user?.id"
-                  class="settings-tab-badge"
-                />
-                <NewFeatureBadge
-                  v-if="tab.key === 'payment'"
-                  :notice-id="NEW_FEATURE_NOTICES.catfkRecharge"
-                  :user-id="authStore.user?.id"
-                  class="settings-tab-badge"
-                />
-              </template>
+                <span class="settings-tab-dots">
+                  <NewFeatureBadge v-if="tab.key === 'appearance'" :notice-id="NEW_FEATURE_NOTICES.customerThemes" :user-id="authStore.user?.id" compact class="settings-tab-dot" />
+                  <NewFeatureBadge v-if="tab.key === 'features'" :notice-id="NEW_FEATURE_NOTICES.publicTransit" :user-id="authStore.user?.id" compact class="settings-tab-dot" />
+                  <NewFeatureBadge v-if="tab.key === 'features'" :notice-id="NEW_FEATURE_NOTICES.errorRequestInsights" :user-id="authStore.user?.id" compact class="settings-tab-dot" />
+                  <NewFeatureBadge v-if="tab.key === 'features'" data-notice="api-key-multi-group" :notice-id="NEW_FEATURE_NOTICES.apiKeyMultiGroupPolicy" :user-id="authStore.user?.id" compact class="settings-tab-dot" />
+                  <NewFeatureBadge v-if="tab.key === 'features'" :notice-id="NEW_FEATURE_NOTICES.protocolFeatureSwitches" :user-id="authStore.user?.id" compact class="settings-tab-dot" />
+                  <NewFeatureBadge v-if="tab.key === 'email'" :notice-id="NEW_FEATURE_NOTICES.resendEmailProvider" :user-id="authStore.user?.id" compact class="settings-tab-dot" />
+                  <NewFeatureBadge v-if="tab.key === 'security'" :notice-id="NEW_FEATURE_NOTICES.qqConnectLogin" :user-id="authStore.user?.id" compact class="settings-tab-dot" />
+                  <NewFeatureBadge v-if="tab.key === 'gateway'" :notice-id="NEW_FEATURE_NOTICES.openai409OmitEncryptedHistory" :user-id="authStore.user?.id" compact class="settings-tab-dot" />
+                  <NewFeatureBadge v-if="tab.key === 'gateway'" :notice-id="NEW_FEATURE_NOTICES.deepSeekSearch" :user-id="authStore.user?.id" compact class="settings-tab-dot" />
+                  <NewFeatureBadge v-if="tab.key === 'gateway'" :notice-id="NEW_FEATURE_NOTICES.exaSearch" :user-id="authStore.user?.id" compact class="settings-tab-dot" />
+                  <NewFeatureBadge v-if="tab.key === 'gateway'" :notice-id="NEW_FEATURE_NOTICES.serverlessIPRouting" :user-id="authStore.user?.id" compact class="settings-tab-dot" />
+                  <NewFeatureBadge v-if="tab.key === 'gateway'" :notice-id="NEW_FEATURE_NOTICES.balanceMergeSettlement" :user-id="authStore.user?.id" compact class="settings-tab-dot" />
+                  <NewFeatureBadge v-if="tab.key === 'payment'" :notice-id="NEW_FEATURE_NOTICES.bepusdtPayment" :user-id="authStore.user?.id" compact class="settings-tab-dot" />
+                  <NewFeatureBadge v-if="tab.key === 'payment'" :notice-id="NEW_FEATURE_NOTICES.catfkRecharge" :user-id="authStore.user?.id" compact class="settings-tab-dot" />
+                </span>
+              </div>
             </div>
           </nav>
         </div>
 
         <!-- Tab: Security — Admin API Key -->
-        <div v-show="activeTab === 'security'" class="space-y-6">
+        <div v-if="visitedTabs.has('security')" v-show="activeTab === 'security'" class="space-y-6">
           <AdminAccessKeysSettings />
           <!-- 已有全权密钥只提供轮换和删除入口。 -->
           <details v-if="adminApiKeyExists" class="card">
@@ -232,7 +183,7 @@
         <!-- /Tab: Security — Admin API Key -->
 
         <!-- Tab: Gateway -->
-        <div v-show="activeTab === 'gateway'" class="space-y-6">
+        <div v-if="visitedTabs.has('gateway')" v-show="activeTab === 'gateway'" class="space-y-6">
           <ServerlessSettings v-if="activeTab === 'gateway'" :user-id="authStore.user?.id" />
           <div class="card" data-testid="prism-browser-settings">
             <div class="border-b border-gray-100 px-6 py-4 dark:border-dark-700">
@@ -1553,7 +1504,7 @@
         <!-- /Tab: Gateway -->
 
         <!-- Tab: Security — Registration, Turnstile, LinuxDo -->
-        <div v-show="activeTab === 'security'" class="space-y-6">
+        <div v-if="visitedTabs.has('security')" v-show="activeTab === 'security'" class="space-y-6">
           <!-- Registration Settings -->
           <div class="card">
             <div
@@ -1730,6 +1681,71 @@
                   </p>
                 </div>
                 <Toggle v-model="form.invitation_code_enabled" />
+              </div>
+              <!-- Signup Bonus -->
+              <div class="border-t border-gray-100 pt-4 dark:border-dark-700">
+                <div class="flex items-center justify-between">
+                  <div>
+                    <label class="font-medium text-gray-900 dark:text-white">{{
+                      t("admin.settings.registration.signupBonus")
+                    }}</label>
+                    <p class="text-sm text-gray-500 dark:text-gray-400">
+                      {{ t("admin.settings.registration.signupBonusHint") }}
+                    </p>
+                  </div>
+                  <Toggle v-model="form.signup_bonus_enabled" />
+                </div>
+                <div
+                  v-if="form.signup_bonus_enabled"
+                  class="mt-4 grid gap-4 md:grid-cols-2"
+                >
+                  <div>
+                    <label
+                      class="text-sm font-medium text-gray-700 dark:text-gray-300"
+                    >
+                      {{ t("admin.settings.registration.signupBonusAmount") }}
+                    </label>
+                    <input
+                      v-model.number="form.signup_bonus_amount"
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      class="input mt-1 w-full"
+                    />
+                    <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                      {{
+                        t(
+                          "admin.settings.registration.signupBonusAmountHint",
+                        )
+                      }}
+                    </p>
+                  </div>
+                  <div>
+                    <label
+                      class="text-sm font-medium text-gray-700 dark:text-gray-300"
+                    >
+                      {{
+                        t(
+                          "admin.settings.registration.signupBonusValidityDays",
+                        )
+                      }}
+                    </label>
+                    <input
+                      v-model.number="form.signup_bonus_validity_days"
+                      type="number"
+                      min="1"
+                      step="1"
+                      class="input mt-1 w-full"
+                    />
+                    <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                      {{
+                        t(
+                          "admin.settings.registration.signupBonusValidityDaysHint",
+                        )
+                      }}
+                    </p>
+                  </div>
+                </div>
               </div>
               <!-- Password Reset - Only show when email verification is enabled -->
               <div
@@ -4066,7 +4082,7 @@
         <!-- /Tab: Security — Registration, Turnstile, LinuxDo, OIDC -->
 
         <!-- Tab: Users -->
-        <div v-show="activeTab === 'users'" class="space-y-6">
+        <div v-if="visitedTabs.has('users')" v-show="activeTab === 'users'" class="space-y-6">
           <!-- Default Settings -->
           <div class="card">
             <div
@@ -4682,7 +4698,7 @@
         <!-- /Tab: Users -->
 
         <!-- Tab: Gateway — Claude Code, Scheduling -->
-        <div v-show="activeTab === 'gateway'" class="space-y-6">
+        <div v-if="visitedTabs.has('gateway')" v-show="activeTab === 'gateway'" class="space-y-6">
           <!-- Balance Merge Settlement Settings -->
           <div class="card">
             <div
@@ -6819,7 +6835,7 @@
         <!-- /Tab: Gateway — Claude Code, Scheduling -->
 
         <!-- Tab: General -->
-        <div v-show="activeTab === 'general'" class="space-y-6">
+        <div v-if="visitedTabs.has('general')" v-show="activeTab === 'general'" class="space-y-6">
           <!-- Site Settings -->
           <div class="card">
             <div
@@ -7434,7 +7450,7 @@
 	        <!-- /Tab: General -->
 
 	        <!-- Tab: Login Agreement -->
-	        <div v-show="activeTab === 'agreement'" class="space-y-6">
+	        <div v-if="visitedTabs.has('agreement')" v-show="activeTab === 'agreement'" class="space-y-6">
 	          <div class="card">
 	            <div class="border-b border-gray-100 px-6 py-4 dark:border-dark-700">
 	              <div class="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
@@ -7636,7 +7652,7 @@
         <!-- /Tab: Login Agreement -->
 
         <!-- Tab: Features (功能开关) -->
-        <div v-show="activeTab === 'features'" class="space-y-6">
+        <div v-if="visitedTabs.has('features')" v-show="activeTab === 'features'" class="space-y-6">
           <ErrorRequestSettings v-model="form.error_requests_balance_mode" :user-id="authStore.user?.id" />
         <SmartOpsSidebarSettings v-model="form.smart_ops_hidden_menu_items" />
         <GroupQualityRoutingSettings v-model="form.api_key_group_quality_routing_enabled" :multi-group-enabled="form.api_key_multi_group_enabled" :user-id="authStore.user?.id" />
@@ -8733,7 +8749,7 @@
 
         <!-- Tab: Email -->
         <!-- Tab: Payment -->
-        <div v-show="activeTab === 'payment'" class="space-y-6">
+        <div v-if="visitedTabs.has('payment')" v-show="activeTab === 'payment'" class="space-y-6">
           <!-- Payment System Settings -->
           <div class="card">
             <div
@@ -9355,7 +9371,7 @@
           />
         </div>
 
-        <div v-show="activeTab === 'email'" class="space-y-6">
+        <div v-if="visitedTabs.has('email')" v-show="activeTab === 'email'" class="space-y-6">
           <!-- Email disabled hint - show when email_verify_enabled is off -->
           <div v-if="!form.email_verify_enabled" class="card">
             <div class="p-6">
@@ -9681,7 +9697,7 @@
             </div>
           </div>
 
-          <EmailTemplateEditor />
+          <EmailTemplateEditor v-if="visitedTabs.has('email')" />
 
           <!-- Balance Low Notification -->
           <div class="card">
@@ -9822,7 +9838,7 @@
         <!-- /Tab: Email -->
 
         <!-- Tab: Backup -->
-        <div v-show="activeTab === 'backup'">
+        <div v-if="visitedTabs.has('backup')" v-show="activeTab === 'backup'">
           <BackupSettings />
         </div>
 
@@ -9834,7 +9850,7 @@
 
         <!-- Save dock — sticky so long tabs never require scrolling to the end -->
         <div v-show="activeTab !== 'backup' && activeTab !== 'appearance'" class="settings-save-dock">
-          <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.settingsSaveDock" :user-id="authStore.user?.id" />
+          <NewFeatureBadge :notice-id="NEW_FEATURE_NOTICES.settingsSaveDock" :user-id="authStore.user?.id" compact class="absolute -right-0.5 -top-0.5" />
           <button
             type="submit"
             :disabled="saving || loadFailed"
@@ -9914,7 +9930,7 @@ import { defaultPlazaCurrencySettings } from '@/utils/plazaCurrency'
 import EncryptedHistory409Settings from "@/components/settings/EncryptedHistory409Settings.vue";
 import EncryptedHistory400Settings from "@/components/settings/EncryptedHistory400Settings.vue";
 import { excelBPSImageLimits } from "@/utils/excelBPSImageLimits";
-import { ref, reactive, computed, onMounted, watch } from "vue";
+import { ref, reactive, computed, defineAsyncComponent, onMounted, watch } from "vue";
 import { listPlatformIds } from "@/constants/platformCatalog";
 import { useI18n } from "vue-i18n";
 import { useSettingsNavigation } from "@/composables/useSettingsNavigation";
@@ -9981,10 +9997,10 @@ import AccountPerformanceSettings from "@/components/settings/AccountPerformance
 import Toggle from "@/components/common/Toggle.vue";
 import ProxySelector from "@/components/common/ProxySelector.vue";
 import ImageUpload from "@/components/common/ImageUpload.vue";
-import BackupSettings from "@/views/admin/BackupView.vue";
-import ServerlessSettings from "@/components/settings/ServerlessSettings.vue";
-import ThemeCustomizer from "@/components/admin/theme/ThemeCustomizer.vue";
-import EmailTemplateEditor from "@/views/admin/settings/EmailTemplateEditor.vue";
+const BackupSettings = defineAsyncComponent(() => import("@/views/admin/BackupView.vue"));
+const ServerlessSettings = defineAsyncComponent(() => import("@/components/settings/ServerlessSettings.vue"));
+const ThemeCustomizer = defineAsyncComponent(() => import("@/components/admin/theme/ThemeCustomizer.vue"));
+const EmailTemplateEditor = defineAsyncComponent(() => import("@/views/admin/settings/EmailTemplateEditor.vue"));
 import RechargeBonusTierEditor from "@/components/admin/settings/RechargeBonusTierEditor.vue";
 import {
   normalizeRechargeBonusMode,
@@ -10001,14 +10017,14 @@ import {
   isStepUpBlocked,
   stepUpBlockReason,
 } from "@/composables/useStepUp";
-import AdminAccessKeysSettings from "@/components/admin/settings/AdminAccessKeysSettings.vue";
+const AdminAccessKeysSettings = defineAsyncComponent(() => import("@/components/admin/settings/AdminAccessKeysSettings.vue"));
 import TotpStepUpDialog from "@/components/auth/TotpStepUpDialog.vue";
 import { affiliatesAPI, type AffiliateAdminEntry, type SimpleUser as AffiliateSimpleUser } from "@/api/admin/affiliates";
 import { extractApiErrorMessage, extractI18nErrorMessage } from "@/utils/apiError";
 import { useAppStore, useAuthStore } from "@/stores";
 import { formatBalanceRechargeMultiplier } from "@/utils/rechargeBonus";
 import { useAdminSettingsStore } from "@/stores/adminSettings";
-import GroupQualityRoutingSettings from "@/components/admin/GroupQualityRoutingSettings.vue";
+const GroupQualityRoutingSettings = defineAsyncComponent(() => import("@/components/admin/GroupQualityRoutingSettings.vue"));
 import SmartOpsSidebarSettings from "@/components/settings/SmartOpsSidebarSettings.vue";
 import ErrorRequestSettings from '@/components/settings/ErrorRequestSettings.vue';
 import NewFeatureBadge from "@/components/common/NewFeatureBadge.vue";
@@ -10056,6 +10072,14 @@ const paymentMethodsHref = computed(() =>
 const loading = ref(true);
 const loadFailed = ref(false);
 const { activeTab, selectSettingsTab } = useSettingsNavigation(loading, loadFailed);
+const visitedTabs = reactive(new Set<string>([activeTab.value]));
+watch(
+  activeTab,
+  (tab) => {
+    if (tab) visitedTabs.add(tab);
+  },
+  { immediate: true, flush: "sync" },
+);
 const settingsTabs = [
   { key: "general" as SettingsTab, icon: "home" as const },
   { key: "appearance" as SettingsTab, icon: "sun" as const },
@@ -10792,6 +10816,9 @@ const form = reactive<SettingsForm>({
   login_agreement_updated_at: "2026-03-31",
   login_agreement_documents: defaultLoginAgreementDocuments(),
   default_balance: 0,
+  signup_bonus_enabled: false,
+  signup_bonus_amount: 0,
+  signup_bonus_validity_days: 0,
   default_platform_quotas: normalizePlatformQuotasMap() as DefaultPlatformQuotasMap,
   account_scheduling_thresholds: normalizeAccountSchedulingThresholdsMap(),
   affiliate_rebate_rate: 20,
@@ -12303,9 +12330,19 @@ async function loadSettings() {
   }
 }
 
+let allGroupsInflight: Promise<AdminGroup[]> | null = null;
+function loadAllGroupsShared(): Promise<AdminGroup[]> {
+  if (!allGroupsInflight) {
+    allGroupsInflight = adminAPI.groups.getAll().finally(() => {
+      allGroupsInflight = null;
+    });
+  }
+  return allGroupsInflight;
+}
+
 async function loadSubscriptionGroups() {
   try {
-    const groups = await adminAPI.groups.getAll();
+    const groups = await loadAllGroupsShared();
     subscriptionGroups.value = groups.filter(
       (group) =>
         group.subscription_type === "subscription" && group.status === "active",
@@ -12625,6 +12662,9 @@ async function saveSettings() {
       login_agreement_updated_at: form.login_agreement_updated_at,
       login_agreement_documents: form.login_agreement_documents,
       default_balance: form.default_balance,
+      signup_bonus_enabled: form.signup_bonus_enabled,
+      signup_bonus_amount: Math.max(0, Number(form.signup_bonus_amount) || 0),
+      signup_bonus_validity_days: Math.max(1, Math.floor(Number(form.signup_bonus_validity_days) || 1)),
       affiliate_rebate_rate: Math.min(
         100,
         Math.max(0, Number(form.affiliate_rebate_rate) || 0),
@@ -13522,7 +13562,7 @@ async function loadOpenAIResponseHeaderTimeoutSettings() {
   try {
     const [settings, groups] = await Promise.all([
       adminAPI.settings.getOpenAIResponseHeaderTimeoutSettings(),
-      adminAPI.groups.getAll(),
+      loadAllGroupsShared(),
     ]);
     Object.assign(openAIResponseHeaderTimeoutForm, settings);
     openAIImageTimeoutGroups.value = groups;
@@ -14572,7 +14612,7 @@ h2[id^="settings-section-"]:target {
 
 /* ============ 系统设置 Tab 导航 ============ */
 .settings-tabs-shell {
-  @apply sticky z-20 -mx-1 rounded-2xl border border-white/80 bg-white/90 p-1.5 backdrop-blur-xl;
+  @apply sticky z-20 rounded-2xl border border-white/80 bg-white/95 p-2 backdrop-blur-md;
   top: 4.75rem;
   box-shadow:
     0 12px 28px rgb(15 23 42 / 0.07),
@@ -14580,31 +14620,19 @@ h2[id^="settings-section-"]:target {
 }
 
 .settings-tabs-scroll {
-  @apply overflow-x-auto;
-  -ms-overflow-style: none;
-  scrollbar-width: none;
-}
-
-.settings-tabs-scroll::-webkit-scrollbar {
-  display: none;
+  @apply overflow-visible;
 }
 
 .settings-tabs {
-  @apply flex min-w-max items-center gap-1;
+  @apply flex flex-wrap items-center gap-1.5;
+}
+
+.settings-tab-item {
+  @apply relative inline-flex shrink-0 items-center;
 }
 
 .settings-tab {
-  @apply relative isolate flex h-10 min-w-[6.75rem] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-transparent px-3 text-sm font-medium text-gray-600 outline-none transition-colors duration-200 ease-out dark:text-gray-300;
-}
-
-@media (min-width: 768px) {
-  .settings-tabs {
-    @apply min-w-full;
-  }
-
-  .settings-tab {
-    @apply min-w-0 flex-1 basis-0 overflow-hidden px-1.5 text-[13px];
-  }
+  @apply relative isolate flex h-9 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-transparent px-3 text-[13px] font-medium text-gray-600 outline-none transition-colors duration-200 ease-out dark:text-gray-300;
 }
 
 .settings-tab::before {
@@ -14661,15 +14689,19 @@ h2[id^="settings-section-"]:target {
   @apply min-w-0 overflow-hidden text-ellipsis whitespace-nowrap leading-none;
 }
 
-/* The badge is a normal flex item: its width follows the locale's text, and
-   dismissing it hands the space back to the tabs. */
-.settings-tab-badge {
-  @apply -ml-0.5 mr-0.5;
+/* Stack any compact notice dots for a tab into a single unobtrusive corner dot
+   so tab labels are never squeezed regardless of unread notice count. */
+.settings-tab-dots {
+  @apply pointer-events-none absolute right-1 top-1 h-2 w-2;
+}
+
+.settings-tab-dot {
+  @apply pointer-events-auto absolute right-0 top-0;
 }
 
 /* ============ 系统设置 保存浮标 ============ */
 .settings-save-dock {
-  @apply sticky bottom-3 z-20 ml-auto flex w-fit items-center rounded-full border border-white/80 bg-white/90 p-1.5 backdrop-blur-xl;
+  @apply sticky bottom-3 z-20 ml-auto flex w-fit items-center rounded-full border border-white/80 bg-white/95 p-1.5 backdrop-blur-md;
   box-shadow:
     0 10px 26px rgb(15 23 42 / 0.12),
     0 1px 0 rgb(255 255 255 / 0.9) inset;
@@ -14704,5 +14736,8 @@ h2[id^="settings-section-"]:target {
   box-shadow:
     0 14px 32px rgb(0 0 0 / 0.34),
     0 1px 0 rgb(255 255 255 / 0.06) inset;
+}
+form .card {
+  contain: layout style;
 }
 </style>

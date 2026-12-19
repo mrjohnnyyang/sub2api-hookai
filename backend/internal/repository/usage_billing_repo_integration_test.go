@@ -130,6 +130,147 @@ func TestUsageBillingRepositoryApply_DeduplicatesSubscriptionBilling(t *testing.
 	require.InDelta(t, 2.5, dailyUsage, 0.000001)
 }
 
+func TestUsageBillingRepositoryApply_DeductsActiveSignupBonusBeforeBalance(t *testing.T) {
+	ctx := context.Background()
+	client := testEntClient(t)
+	repo := NewUsageBillingRepository(client, integrationDB)
+
+	user := mustCreateUser(t, client, &service.User{
+		Email:        fmt.Sprintf("usage-billing-bonus-user-%d@example.com", time.Now().UnixNano()),
+		PasswordHash: "hash",
+		Balance:      10,
+	})
+	apiKey := mustCreateApiKey(t, client, &service.APIKey{
+		UserID: user.ID,
+		Key:    "sk-usage-billing-bonus-" + uuid.NewString(),
+		Name:   "billing-bonus",
+	})
+
+	_, err := integrationDB.ExecContext(ctx, `
+		INSERT INTO user_bonus_credits (
+			user_id,
+			source,
+			initial_amount,
+			remaining_amount,
+			expires_at,
+			metadata
+		)
+		VALUES ($1, 'signup_bonus', 100, 100, NOW() + INTERVAL '7 days', '{}'::jsonb)
+	`, user.ID)
+	require.NoError(t, err)
+
+	result, err := repo.Apply(ctx, &service.UsageBillingCommand{
+		RequestID:   uuid.NewString(),
+		APIKeyID:    apiKey.ID,
+		UserID:      user.ID,
+		BalanceCost: 12.5,
+	})
+	require.NoError(t, err)
+	require.True(t, result.Applied)
+	require.NotNil(t, result.NewBalance)
+	require.InDelta(t, 97.5, *result.NewBalance, 0.000001)
+
+	var permanentBalance, bonusRemaining float64
+	require.NoError(t, integrationDB.QueryRowContext(ctx, "SELECT balance FROM users WHERE id = $1", user.ID).Scan(&permanentBalance))
+	require.InDelta(t, 10, permanentBalance, 0.000001)
+	require.NoError(t, integrationDB.QueryRowContext(ctx, "SELECT remaining_amount FROM user_bonus_credits WHERE user_id = $1 AND source = 'signup_bonus'", user.ID).Scan(&bonusRemaining))
+	require.InDelta(t, 87.5, bonusRemaining, 0.000001)
+}
+
+func TestUsageBillingRepositoryApply_DeductsBalanceAfterSignupBonusIsExhausted(t *testing.T) {
+	ctx := context.Background()
+	client := testEntClient(t)
+	repo := NewUsageBillingRepository(client, integrationDB)
+
+	user := mustCreateUser(t, client, &service.User{
+		Email:        fmt.Sprintf("usage-billing-bonus-exhaust-user-%d@example.com", time.Now().UnixNano()),
+		PasswordHash: "hash",
+		Balance:      10,
+	})
+	apiKey := mustCreateApiKey(t, client, &service.APIKey{
+		UserID: user.ID,
+		Key:    "sk-usage-billing-bonus-exhaust-" + uuid.NewString(),
+		Name:   "billing-bonus-exhaust",
+	})
+
+	_, err := integrationDB.ExecContext(ctx, `
+		INSERT INTO user_bonus_credits (
+			user_id,
+			source,
+			initial_amount,
+			remaining_amount,
+			expires_at,
+			metadata
+		)
+		VALUES ($1, 'signup_bonus', 5, 5, NOW() + INTERVAL '7 days', '{}'::jsonb)
+	`, user.ID)
+	require.NoError(t, err)
+
+	result, err := repo.Apply(ctx, &service.UsageBillingCommand{
+		RequestID:   uuid.NewString(),
+		APIKeyID:    apiKey.ID,
+		UserID:      user.ID,
+		BalanceCost: 12.5,
+	})
+	require.NoError(t, err)
+	require.True(t, result.Applied)
+	require.NotNil(t, result.NewBalance)
+	require.InDelta(t, 2.5, *result.NewBalance, 0.000001)
+
+	var permanentBalance, bonusRemaining float64
+	require.NoError(t, integrationDB.QueryRowContext(ctx, "SELECT balance FROM users WHERE id = $1", user.ID).Scan(&permanentBalance))
+	require.InDelta(t, 2.5, permanentBalance, 0.000001)
+	require.NoError(t, integrationDB.QueryRowContext(ctx, "SELECT remaining_amount FROM user_bonus_credits WHERE user_id = $1 AND source = 'signup_bonus'", user.ID).Scan(&bonusRemaining))
+	require.InDelta(t, 0, bonusRemaining, 0.000001)
+}
+
+func TestUsageBillingRepositoryApply_IgnoresExpiredSignupBonus(t *testing.T) {
+	ctx := context.Background()
+	client := testEntClient(t)
+	repo := NewUsageBillingRepository(client, integrationDB)
+
+	user := mustCreateUser(t, client, &service.User{
+		Email:        fmt.Sprintf("usage-billing-expired-bonus-user-%d@example.com", time.Now().UnixNano()),
+		PasswordHash: "hash",
+		Balance:      10,
+	})
+	apiKey := mustCreateApiKey(t, client, &service.APIKey{
+		UserID: user.ID,
+		Key:    "sk-usage-billing-expired-bonus-" + uuid.NewString(),
+		Name:   "billing-expired-bonus",
+	})
+
+	_, err := integrationDB.ExecContext(ctx, `
+		INSERT INTO user_bonus_credits (
+			user_id,
+			source,
+			initial_amount,
+			remaining_amount,
+			expires_at,
+			metadata
+		)
+		VALUES ($1, 'signup_bonus', 100, 100, NOW() - INTERVAL '1 second', '{}'::jsonb)
+	`, user.ID)
+	require.NoError(t, err)
+
+	result, err := repo.Apply(ctx, &service.UsageBillingCommand{
+		RequestID:   uuid.NewString(),
+		APIKeyID:    apiKey.ID,
+		UserID:      user.ID,
+		BalanceCost: 2.5,
+	})
+	require.NoError(t, err)
+	require.True(t, result.Applied)
+	require.NotNil(t, result.NewBalance)
+	require.InDelta(t, 7.5, *result.NewBalance, 0.000001)
+
+	var permanentBalance, bonusRemaining float64
+	require.NoError(t, integrationDB.QueryRowContext(ctx, "SELECT balance FROM users WHERE id = $1", user.ID).Scan(&permanentBalance))
+	require.InDelta(t, 7.5, permanentBalance, 0.000001)
+	require.NoError(t, integrationDB.QueryRowContext(ctx, "SELECT remaining_amount FROM user_bonus_credits WHERE user_id = $1 AND source = 'signup_bonus'", user.ID).Scan(&bonusRemaining))
+	require.InDelta(t, 100, bonusRemaining, 0.000001)
+}
+
 func TestUsageBillingRepositoryApply_RequestFingerprintConflict(t *testing.T) {
 	ctx := context.Background()
 	client := testEntClient(t)

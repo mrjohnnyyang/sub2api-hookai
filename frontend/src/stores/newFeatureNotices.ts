@@ -54,5 +54,33 @@ export const useNewFeatureNoticeStore = defineStore('newFeatureNotices', () => {
     }
   }
 
-  return { isDismissed, loadUser, dismiss }
+  function dismissAll(userId: number | null | undefined, noticeIds: readonly string[]): void {
+    if (userId == null || !noticeIds.length) return
+    const key = ensureLoaded(userId)
+    const set = new Set(dismissedByUser.value[key] ?? [])
+    let changed = false
+    for (const id of noticeIds) {
+      if (id && !set.has(id)) {
+        set.add(id)
+        changed = true
+      }
+    }
+    if (!changed) return
+    const dismissed = Array.from(set)
+    dismissedByUser.value = { ...dismissedByUser.value, [key]: dismissed }
+    try {
+      localStorage.setItem(`${STORAGE_PREFIX}${key}`, JSON.stringify(dismissed))
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  function countUndismissed(userId: number | null | undefined, noticeIds: readonly string[]): number {
+    if (userId == null || !noticeIds.length) return 0
+    const key = ensureLoaded(userId)
+    const set = new Set(dismissedByUser.value[key] ?? [])
+    return noticeIds.reduce((acc, id) => (id && !set.has(id) ? acc + 1 : acc), 0)
+  }
+
+  return { isDismissed, loadUser, dismiss, dismissAll, countUndismissed }
 })

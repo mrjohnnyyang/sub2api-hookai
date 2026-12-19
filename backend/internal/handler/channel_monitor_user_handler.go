@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"sort"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/domain"
@@ -19,7 +20,7 @@ type ChannelMonitorUserHandler struct {
 }
 
 // NewChannelMonitorUserHandler 创建 handler。
-// settingService 用于每次请求前读取功能开关；关闭时 List/GetStatus 直接返回空/404。
+// settingService 用于每次请求前读取功能开关；关闭时 List/PublicList 返回空，GetStatus/PublicGetStatus 返回 404。
 func NewChannelMonitorUserHandler(
 	monitorService *service.ChannelMonitorService,
 	settingService *service.SettingService,
@@ -158,6 +159,18 @@ func userMonitorDetailToResponse(d *service.UserMonitorDetail) *channelMonitorUs
 
 // List GET /api/v1/channel-monitors
 func (h *ChannelMonitorUserHandler) List(c *gin.Context) {
+	h.writeList(c)
+}
+
+// PublicList GET /api/v1/channel-monitors/public
+//
+// 公开状态页只读接口。复用用户视图聚合，只暴露状态展示字段，不返回 API Key、
+// 请求模板、额外请求头或后台监控配置。
+func (h *ChannelMonitorUserHandler) PublicList(c *gin.Context) {
+	h.writeList(c)
+}
+
+func (h *ChannelMonitorUserHandler) writeList(c *gin.Context) {
 	if !h.featureEnabled(c) {
 		response.Success(c, gin.H{"items": []channelMonitorUserListItem{}})
 		return
@@ -168,15 +181,31 @@ func (h *ChannelMonitorUserHandler) List(c *gin.Context) {
 		return
 	}
 	includeQuota := h.quotaVisible(c)
+	isAdmin := isChannelMonitorAdminRequest(c)
 	items := make([]channelMonitorUserListItem, 0, len(views))
 	for _, v := range views {
+		if !isAdmin && isAdminOnlyChannelMonitor(v.Name, v.GroupName) {
+			continue
+		}
 		items = append(items, userMonitorViewToItem(v, includeQuota))
 	}
+	sortChannelMonitorUserItemsByAvailabilityDesc(items)
 	response.Success(c, gin.H{"items": items})
 }
 
 // GetStatus GET /api/v1/channel-monitors/:id/status
 func (h *ChannelMonitorUserHandler) GetStatus(c *gin.Context) {
+	h.writeStatus(c)
+}
+
+// PublicGetStatus GET /api/v1/channel-monitors/public/:id/status
+//
+// 公开状态详情只读接口。与登录态详情同源，但仅暴露聚合后的模型状态。
+func (h *ChannelMonitorUserHandler) PublicGetStatus(c *gin.Context) {
+	h.writeStatus(c)
+}
+
+func (h *ChannelMonitorUserHandler) writeStatus(c *gin.Context) {
 	if !h.featureEnabled(c) {
 		response.ErrorFrom(c, service.ErrChannelMonitorNotFound)
 		return
@@ -191,5 +220,45 @@ func (h *ChannelMonitorUserHandler) GetStatus(c *gin.Context) {
 		response.ErrorFrom(c, err)
 		return
 	}
+	if !isChannelMonitorAdminRequest(c) && isAdminOnlyChannelMonitor(detail.Name, detail.GroupName) {
+		response.ErrorFrom(c, service.ErrChannelMonitorNotFound)
+		return
+	}
 	response.Success(c, userMonitorDetailToResponse(detail))
+}
+
+func channelMonitorStatusSortRank(status string) int {
+	switch status {
+	case "operational", "ok":
+		return 0
+	case "degraded":
+		return 1
+	case "failed", "error":
+		return 2
+	default:
+		return 3
+	}
+}
+
+// sortChannelMonitorUserItemsByAvailabilityDesc sorts channel status cards by
+// 7-day availability descending, breaking ties by health rank, faster latency, then ID.
+func sortChannelMonitorUserItemsByAvailabilityDesc(items []channelMonitorUserListItem) {
+	sort.SliceStable(items, func(i, j int) bool {
+		if items[i].Availability7d != items[j].Availability7d {
+			return items[i].Availability7d > items[j].Availability7d
+		}
+		ri := channelMonitorStatusSortRank(items[i].PrimaryStatus)
+		rj := channelMonitorStatusSortRank(items[j].PrimaryStatus)
+		if ri != rj {
+			return ri < rj
+		}
+		li, lj := items[i].PrimaryLatencyMs, items[j].PrimaryLatencyMs
+		if (li != nil) != (lj != nil) {
+			return li != nil
+		}
+		if li != nil && lj != nil && *li != *lj {
+			return *li < *lj
+		}
+		return items[i].ID < items[j].ID
+	})
 }
